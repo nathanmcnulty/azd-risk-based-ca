@@ -9,25 +9,26 @@ const checkpoint = { schemaVersion: '1.0', seededAt: now.toISOString(), lastRunA
 const adminKey = 'synthetic-risk|admin';
 const userKey = 'synthetic-risk|user';
 const later = (ms) => new Date(+now + ms);
+const replayMs = 7 * 24 * 60 * 60 * 1000;
 
-function fixture() {
+function fixture(initial = { version: 0, cutoff: Number.MIN_SAFE_INTEGER, records: {} }) {
   // Serialized snapshots model persistence across invocations and prevent aliasing
   // between a caller's proposed write and the last acknowledged store contents.
-  let persisted = JSON.stringify({ version: 0, records: {} });
+  let persisted = JSON.stringify(initial);
   const trace = [];
   const rejects = new Set();
   const losesAck = new Set();
   const read = async () => JSON.parse(persisted);
   const store = {
     read,
-    async replace(expected, records) {
+    async replace(expected, { cutoff, records }) {
       const write = trace.filter(item => item.type === 'write').length + 1;
       trace.push({ type: 'write', records: structuredClone(records) });
       // The fixture compares and replaces without yielding.
       const current = JSON.parse(persisted);
       if (expected !== current.version || rejects.has(write)) return null;
       const version = current.version + 1;
-      persisted = JSON.stringify({ version, records });
+      persisted = JSON.stringify({ version, cutoff, records });
       if (losesAck.has(write)) throw new Error('Synthetic acknowledgement loss');
       return version;
     },
@@ -94,12 +95,12 @@ test('a reclaimed reservation fences the old worker before dispatch', async () =
   const replace = f.store.replace;
   const waiting = Promise.withResolvers();
   const resume = Promise.withResolvers();
-  f.store.replace = async (version, records) => {
-    if (version === 1 && records[adminKey].phase === 'sendStarted') {
+  f.store.replace = async (version, state) => {
+    if (version === 1 && state.records[adminKey].phase === 'sendStarted') {
       waiting.resolve();
       await resume.promise;
     }
-    return replace(version, records);
+    return replace(version, state);
   };
   const oldRun = f.run();
   await waiting.promise;
@@ -156,6 +157,7 @@ test('unbound, guest and blank-UPN user routes cannot reserve or fall back to ad
     { senders: { admin: f.senders.admin } },
     { raw: { ...raw, userPrincipalName: 'guest#ExT#@example.test' } },
     { raw: { ...raw, userPrincipalName: '' } },
+    { raw: { ...raw, userPrincipalName: ' \t\r\n' } },
   ]) assert.equal((await f.run({ destination: 'user', ...overrides })).outcome, 'unselected');
   assert.deepEqual(f.trace, []);
 });
@@ -183,7 +185,7 @@ test('capacity preserves review evidence within the window, then pruning rejects
   f.rejects.add(3);
   assert.equal((await f.run()).outcome, 'operatorReview');
   assert.equal((await f.run({ destination: 'user', maxRecords: 1 })).outcome, 'capacityReached');
-  const boundary = later(7 * 24 * 60 * 60 * 1000);
+  const boundary = later(replayMs);
   assert.equal(await pruneReplayEvidence(f.store, boundary), 0);
   assert.equal((await f.run({ now: boundary })).outcome, 'operatorReview');
   const expired = new Date(+boundary + 1);
@@ -192,4 +194,86 @@ test('capacity preserves review evidence within the window, then pruning rejects
   assert.equal((await f.run({ now: expired })).outcome, 'outsideReplayWindow');
   assert.equal(f.sends().length, 1);
   assert.equal((await f.run({ now: expired, raw: { ...raw, id: 'new-event', detectedDateTime: expired.toISOString() }, maxRecords: 1 })).outcome, 'accepted');
+});
+
+test('a worker delayed before reading cannot replay acceptance removed by a sweep', async () => {
+  const f = fixture();
+  assert.equal((await f.run()).outcome, 'accepted');
+  const boundary = later(replayMs);
+  assert.equal(await pruneReplayEvidence(f.store, boundary), 0);
+  assert.equal((await f.run({ now: boundary })).outcome, 'priorAcceptance');
+
+  const waiting = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const store = { ...f.store, async read() {
+    waiting.resolve();
+    await resume.promise;
+    return f.store.read();
+  } };
+  const delayed = f.run({ now: boundary, store });
+  await waiting.promise;
+  assert.equal(await pruneReplayEvidence(f.store, later(replayMs + 1)), 1);
+  const traceAfterSweep = f.trace.length;
+  resume.resolve();
+
+  assert.deepEqual([
+    (await delayed).outcome,
+    f.sends().length,
+    f.trace.length - traceAfterSweep,
+  ], ['outsideReplayWindow', 1, 0]);
+});
+
+test('reservation pruning fences stale snapshots and retries after clock rollback', async () => {
+  const f = fixture();
+  const boundary = later(replayMs);
+  const waiting = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const store = { ...f.store, async read() {
+    const snapshot = await f.store.read();
+    waiting.resolve();
+    await resume.promise;
+    return snapshot;
+  } };
+  const stale = f.run({ now: boundary, store });
+  await waiting.promise;
+  assert.equal((await f.run({ now: boundary })).outcome, 'accepted');
+  const advanced = later(replayMs + 1);
+  assert.equal((await f.run({ now: advanced, maxRecords: 1, raw: {
+    ...raw, id: 'new-event', detectedDateTime: advanced.toISOString(),
+  } })).outcome, 'accepted');
+  resume.resolve();
+
+  assert.equal((await stale).outcome, 'retryAfterReread');
+  assert.equal(await pruneReplayEvidence(f.store, boundary), 0);
+  assert.equal((await f.run({ now: boundary, maxRecords: 2, raw: {
+    ...raw, id: 'another-event', detectedDateTime: boundary.toISOString(),
+  } })).outcome, 'accepted');
+  assert.equal((await f.store.read()).cutoff, +now + 1);
+  assert.equal((await f.run({ now: boundary, raw: {
+    ...raw, detectedDateTime: '2026-12-01T07:00:00-05:00',
+  } })).outcome, 'outsideReplayWindow');
+  assert.deepEqual(f.sends().map(send => Object.keys(send.persisted)), [
+    [adminKey], ['new-event|admin'], ['new-event|admin', 'another-event|admin'],
+  ]);
+});
+
+test('an empty sweep advances the fence, and an unfenced snapshot requires review', async () => {
+  const empty = fixture();
+  assert.equal(await pruneReplayEvidence(empty.store, later(replayMs + 1)), 0);
+  assert.equal((await empty.run({ now: later(replayMs) })).outcome, 'outsideReplayWindow');
+  assert.deepEqual(empty.trace.map(item => item.type), ['write']);
+
+  const unfenced = fixture({ version: 5, records: {} });
+  assert.equal((await unfenced.run()).reason, 'retentionCutoffUnknown');
+  await assert.rejects(pruneReplayEvidence(unfenced.store, now), /persisted replay cutoff is unknown/);
+  assert.deepEqual(unfenced.trace, []);
+});
+
+test('the candidate requires the Graph detection timestamp and rejects future events', async () => {
+  const f = fixture();
+  for (const detectedDateTime of [undefined, 'invalid', '2026-12-01T12:00:00', later(1).toISOString()]) {
+    const event = { ...raw, detectedDateTime, activityDateTime: raw.detectedDateTime };
+    assert.equal((await f.run({ raw: event })).outcome, 'outsideReplayWindow');
+  }
+  assert.deepEqual(f.trace, []);
 });

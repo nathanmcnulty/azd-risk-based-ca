@@ -1,26 +1,32 @@
-// Offline candidate. The store must provide atomic, versioned read/replace.
+// Offline candidate. The store must atomically read and replace { cutoff, records }
+// by version, returning the new version or null on conflict.
 // Each store is scoped to one tenant and one fixed logical route configuration.
 import { adminCard, deliveryKey, isInternalUser, normalizeRiskDetection, userCard } from '../src/risk-notification-poller/src/core.js';
 
 const replayMs = 7 * 24 * 60 * 60 * 1000;
 const reservationMs = 2 * 60 * 1000;
+const zonedDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function retainedRecords(snapshot, cutoff) {
   return Object.fromEntries(Object.entries(snapshot.records).filter(([, record]) => record.detected >= cutoff));
 }
 
 export async function pruneReplayEvidence(store, now) {
-  if (!Number.isFinite(now.getTime())) throw new Error('A valid retention clock is required.');
+  const time = now.getTime();
+  if (!Number.isFinite(time)) throw new Error('A valid retention clock is required.');
   const snapshot = await store.read();
-  const records = retainedRecords(snapshot, now.getTime() - replayMs);
+  if (!Number.isSafeInteger(snapshot.cutoff)) throw new Error('The persisted replay cutoff is unknown.');
+  const cutoff = Math.max(snapshot.cutoff, time - replayMs);
+  if (cutoff === snapshot.cutoff) return 0;
+  const records = retainedRecords(snapshot, cutoff);
   const removed = Object.keys(snapshot.records).length - Object.keys(records).length;
-  if (removed && await store.replace(snapshot.version, records) === null) return null;
+  if (await store.replace(snapshot.version, { cutoff, records }) === null) return null;
   return removed;
 }
 
-async function writeBeforeSend(store, version, records) {
+async function writeBeforeSend(store, version, state) {
   try {
-    return await store.replace(version, records);
+    return await store.replace(version, state);
   } catch {
     // No dispatch has occurred in this invocation. Reread before deciding what to do.
     return null;
@@ -31,16 +37,19 @@ export async function qualifyRoute({ raw, destination, checkpoint, senders, stor
   const event = normalizeRiskDetection(raw);
   const sender = Object.hasOwn(senders, destination) ? senders[destination] : undefined;
   if (typeof sender !== 'function' ||
-      !(destination === 'admin' || (destination === 'user' && isInternalUser(event)))) {
+      !(destination === 'admin' || (destination === 'user' &&
+        typeof event.userPrincipalName === 'string' && event.userPrincipalName.trim() && isInternalUser(event)))) {
     return { outcome: 'unselected' };
   }
   const key = deliveryKey(event.eventId, destination);
   const result = (outcome, evidence = {}) => ({ key, destination, outcome, ...evidence });
-  const detected = Date.parse(event.detectedAt);
+  // Use the same source field as the Graph query's replay window.
+  const sourceTime = raw.detectedDateTime;
+  const detected = typeof sourceTime === 'string' && zonedDateTime.test(sourceTime) ? Date.parse(sourceTime) : NaN;
   const time = now.getTime();
-  const cutoff = time - replayMs;
+  const localCutoff = time - replayMs;
   if (typeof raw.id !== 'string' || !raw.id || !Number.isFinite(detected) || !Number.isFinite(time) ||
-      detected < cutoff || detected > time) return result('outsideReplayWindow');
+      detected < localCutoff || detected > time) return result('outsideReplayWindow');
 
   if (checkpoint.schemaVersion !== '1.0' || !checkpoint.seededAt) {
     return result('baselineOrCheckpointReview');
@@ -52,6 +61,9 @@ export async function qualifyRoute({ raw, destination, checkpoint, senders, stor
   if (legacy) return result('operatorReview', { reason: 'legacyOutcomeUnknown' });
 
   const snapshot = await store.read();
+  if (!Number.isSafeInteger(snapshot.cutoff)) return result('operatorReview', { reason: 'retentionCutoffUnknown' });
+  const cutoff = Math.max(snapshot.cutoff, localCutoff);
+  if (detected < cutoff) return result('outsideReplayWindow');
   const records = retainedRecords(snapshot, cutoff);
   const record = records[key];
   if (record?.phase === 'accepted') return result('priorAcceptance', { record });
@@ -66,12 +78,13 @@ export async function qualifyRoute({ raw, destination, checkpoint, senders, stor
   const payload = destination === 'admin' ? adminCard(event) : userCard(event);
   const reserved = { phase: 'reserved', detected, reservedAt: time };
   records[key] = reserved;
-  const reservationVersion = await writeBeforeSend(store, snapshot.version, records);
+  const state = { cutoff, records };
+  const reservationVersion = await writeBeforeSend(store, snapshot.version, state);
   if (reservationVersion === null) return result('retryAfterReread', { reason: 'reservationUnconfirmed' });
 
   const started = { ...reserved, phase: 'sendStarted', sendStartedAt: time };
   records[key] = started;
-  const startVersion = await writeBeforeSend(store, reservationVersion, records);
+  const startVersion = await writeBeforeSend(store, reservationVersion, state);
   if (startVersion === null) return result('retryAfterReread', { reason: 'sendStartUnconfirmed' });
 
   let status;
@@ -89,7 +102,7 @@ export async function qualifyRoute({ raw, destination, checkpoint, senders, stor
   const completed = { ...started, phase: accepted ? 'accepted' : 'review', httpStatus, reason };
   records[key] = completed;
   try {
-    const completionVersion = await store.replace(startVersion, records);
+    const completionVersion = await store.replace(startVersion, state);
     if (completionVersion !== null) {
       return result(accepted ? 'accepted' : 'operatorReview', { reason, record: completed });
     }
