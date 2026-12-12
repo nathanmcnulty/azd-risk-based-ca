@@ -1,4 +1,28 @@
-BeforeAll { Import-Module (Join-Path $PSScriptRoot '../scripts/AzdRiskCa.Authentication.psm1') -Force }
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '../scripts/AzdRiskCa.Authentication.psm1') -Force
+
+    # Supply mockable commands in the module under test without loading the Graph SDK.
+    InModuleScope AzdRiskCa.Authentication {
+        function script:Connect-MgGraph {
+            [CmdletBinding()]
+            param([string] $TenantId, [string[]] $Scopes, [string] $ContextScope,
+                [switch] $NoWelcome, [switch] $UseDeviceAuthentication)
+
+            throw 'Unexpected unmocked Connect-MgGraph call.'
+        }
+
+        function script:Get-MgContext {
+            throw 'Unexpected unmocked Get-MgContext call.'
+        }
+
+        function script:Invoke-MgGraphRequest {
+            [CmdletBinding()]
+            param([string] $Method, [string] $Uri, [string] $OutputType)
+
+            throw 'Unexpected unmocked Invoke-MgGraphRequest call.'
+        }
+    }
+}
 Describe 'Least-privilege delegated scopes' {
     It 'includes the read scopes required for historical impact and operator fallback resolution' {
         (Get-AzdRiskCaGraphPermissionScope none) | Should -Be @('AuditLog.Read.All','Group.Read.All','IdentityRiskyUser.Read.All','Policy.Read.All','Policy.ReadWrite.ConditionalAccess','RoleManagement.Read.Directory','User.Read')
