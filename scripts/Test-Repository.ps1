@@ -85,8 +85,10 @@ try {
 finally {
     Set-StrictMode -Version Latest
 }
-if ($pesterResult.FailedCount -gt 0) {
-    throw "$($pesterResult.FailedCount) Pester test(s) failed."
+if ($null -eq $pesterResult -or $pesterResult.Result -ne 'Passed' -or $pesterResult.PassedCount -eq 0 -or
+    $pesterResult.FailedCount -gt 0 -or $pesterResult.FailedBlocksCount -gt 0 -or $pesterResult.FailedContainersCount -gt 0 -or
+    $pesterResult.SkippedCount -gt 0 -or $pesterResult.InconclusiveCount -gt 0 -or $pesterResult.NotRunCount -gt 0) {
+    throw 'Risk-Based CA validation requires every discovered Pester test to run and pass.'
 }
 
 Write-Host 'Checking and testing the notification poller.'
