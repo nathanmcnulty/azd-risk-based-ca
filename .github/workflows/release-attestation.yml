@@ -1,0 +1,138 @@
+name: Attest release bundle
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+jobs:
+  release:
+    if: >-
+      github.repository == 'nathanmcnulty/azd-risk-based-ca' &&
+      github.event_name == 'push' && github.event.created == true &&
+      github.event.deleted == false && github.event.forced == false &&
+      github.ref_protected && github.ref_name != 'v1.0.0'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact tag ref and branch history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify signed annotated tag
+        id: verify_tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository='nathanmcnulty/azd-risk-based-ca'
+          tag="${GITHUB_REF#refs/tags/}"
+          if [[ "${GITHUB_REPOSITORY}" != "${repository}" ||
+                "${GITHUB_SERVER_URL}" != 'https://github.com' ||
+                "${GITHUB_EVENT_NAME}" != 'push' ||
+                "${GITHUB_REF_PROTECTED:-false}" != 'true' ||
+                "${GITHUB_REF}" != "refs/tags/${tag}" ||
+                ! "${tag}" =~ ^v[0-9A-Za-z][0-9A-Za-z._-]*$ ||
+                "${tag}" == 'v1.0.0' ]] || ! git check-ref-format "${GITHUB_REF}"; then
+            echo 'Expected a protected future version tag in the release repository.' >&2
+            exit 1
+          fi
+
+          if ! event_after="$(jq -er --arg ref "${GITHUB_REF}" --arg repo "${repository}" '
+            select(.ref == $ref and .repository.full_name == $repo and
+                   .created == true and .deleted == false and .forced == false and
+                   .before == "0000000000000000000000000000000000000000") |
+            .after | strings | select(length == 40 and test("^[0-9a-f]{40}$"))
+          ' "${GITHUB_EVENT_PATH}")"; then
+            echo 'Push payload does not identify creation of the exact release ref.' >&2
+            exit 1
+          fi
+
+          ref_json="$(gh api --hostname github.com "repos/${repository}/git/ref/tags/${tag}")"
+          if ! tag_sha="$(jq -er --arg ref "${GITHUB_REF}" '
+            select(.ref == $ref and .object.type == "tag") |
+            .object.sha | strings | select(length == 40 and test("^[0-9a-f]{40}$"))
+          ' <<<"${ref_json}")"; then
+            echo 'GitHub did not return the exact annotated release ref.' >&2
+            exit 1
+          fi
+          tag_json="$(gh api --hostname github.com "repos/${repository}/git/tags/${tag_sha}")"
+          if ! tag_commit="$(jq -er --arg tag "${tag}" --arg sha "${tag_sha}" '
+            select(.sha == $sha and .tag == $tag and .object.type == "commit" and
+                   .verification.verified == true and .verification.reason == "valid") |
+            .object.sha | strings | select(length == 40 and test("^[0-9a-f]{40}$"))
+          ' <<<"${tag_json}")"; then
+            echo 'GitHub did not verify the matching annotated tag and direct commit target.' >&2
+            exit 1
+          fi
+
+          local_tag_sha="$(git rev-parse --verify "${GITHUB_REF}^{tag}")"
+          local_commit="$(git rev-parse --verify "${GITHUB_REF}^{commit}")"
+          head_commit="$(git rev-parse --verify 'HEAD^{commit}')"
+          # A push SHA can describe the annotated object or its peeled commit.
+          # If the payload supplies the object SHA, require the exact object.
+          if [[ "${tag_sha}" != "${local_tag_sha}" ||
+                "${tag_commit}" != "${local_commit}" || "${tag_commit}" != "${head_commit}" ||
+                ( "${event_after}" != "${tag_sha}" && "${event_after}" != "${tag_commit}" ) ||
+                ( "${GITHUB_SHA}" != "${tag_sha}" && "${GITHUB_SHA}" != "${tag_commit}" ) ||
+                "${GITHUB_WORKFLOW_SHA}" != "${tag_commit}" ||
+                "${GITHUB_WORKFLOW_REF}" != "${repository}/.github/workflows/release-attestation.yml@${GITHUB_REF}" ]]; then
+            echo 'Tag, checkout, push event or workflow revision mismatch.' >&2
+            exit 1
+          fi
+
+          default_branch="$(gh api --hostname github.com "repos/${repository}" --jq '.default_branch')"
+          git check-ref-format "refs/heads/${default_branch}"
+          if ! git merge-base --is-ancestor "${tag_commit}" "refs/remotes/origin/${default_branch}"; then
+            echo 'Release commit must be on the fetched default-branch history.' >&2
+            exit 1
+          fi
+          echo "commit=${tag_commit}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "Verified tag object ${tag_sha} for commit ${tag_commit}."
+
+      - name: Create deterministic source release bundle
+        id: bundle
+        shell: bash
+        env:
+          VERIFIED_COMMIT: ${{ steps.verify_tag.outputs.commit }}
+          VERIFIED_TAG: ${{ steps.verify_tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${VERIFIED_COMMIT}" =~ ^[0-9a-f]{40}$ ||
+                ! "${VERIFIED_TAG}" =~ ^v[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo 'Source bundle requires the verified commit and tag.' >&2
+            exit 1
+          fi
+          name="azd-risk-based-ca-${VERIFIED_TAG}"
+          archive="${RUNNER_TEMP}/${name}.tar.gz"
+          git archive --format=tar --prefix="${name}/" "${VERIFIED_COMMIT}" | gzip -n > "${archive}"
+          sha256sum "${archive}"
+          echo "path=${archive}" >> "${GITHUB_OUTPUT}"
+          echo "name=${name}" >> "${GITHUB_OUTPUT}"
+
+      - name: Generate SLSA provenance attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ steps.bundle.outputs.path }}
+          push-to-registry: false
+          create-storage-record: false
+
+      - name: Upload attested source bundle for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ steps.bundle.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
