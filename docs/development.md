@@ -18,6 +18,10 @@ The postprovision hook creates a temporary ZIP from the checked-in Function sour
 
 Keep release tags and the public quickstart aligned. Run the full local validation and inspect the final diff before opening a pull request or publishing a release.
 
+## Source releases
+
+See [Verify a source release](release-attestation.md) for tag, provenance, and publication prerequisites.
+
 ## Microsoft references
 
 - [Legacy risk-policy migration](https://learn.microsoft.com/entra/id-protection/howto-identity-protection-configure-risk-policies)
