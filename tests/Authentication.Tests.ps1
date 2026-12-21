@@ -12,6 +12,9 @@ BeforeAll {
         }
 
         function script:Get-MgContext {
+            [CmdletBinding()]
+            param()
+
             throw 'Unexpected unmocked Get-MgContext call.'
         }
 
@@ -31,13 +34,20 @@ Describe 'Least-privilege delegated scopes' {
 }
 
 Describe 'Standard cached Graph authentication' {
+    BeforeEach {
+        $script:riskContext = [pscustomobject]@{
+            TenantId = '11111111-1111-1111-1111-111111111111'
+            AuthType = 'Delegated'
+            TokenCredentialType = 'InteractiveBrowser'
+            Environment = 'Global'
+            Scopes = @(Get-AzdRiskCaGraphPermissionScope none)
+        }
+        Mock Get-MgContext -ModuleName AzdRiskCa.Authentication { $script:riskContext }
+    }
+
     It 'always hydrates the current process with ordinary Connect-MgGraph' {
-        $scopes=Get-AzdRiskCaGraphPermissionScope none
         Mock Connect-MgGraph -ModuleName AzdRiskCa.Authentication {}
         Mock Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication {}
-        Mock Get-MgContext -ModuleName AzdRiskCa.Authentication {
-            [pscustomobject]@{TenantId='11111111-1111-1111-1111-111111111111';Scopes=$scopes}
-        }
         $configuration=[pscustomobject]@{NotificationMode='none'}
         Connect-AzdRiskCaGraph ([guid]'11111111-1111-1111-1111-111111111111') $configuration | Out-Null
         Should -Invoke Connect-MgGraph -ModuleName AzdRiskCa.Authentication -Times 1 -ParameterFilter {
@@ -57,10 +67,8 @@ Describe 'Standard cached Graph authentication' {
         { Connect-AzdRiskCaGraph ([guid]'11111111-1111-1111-1111-111111111111') $configuration } | Should -Throw '*administrator consent*standard WAM/browser consent prompt*'
     }
     It 'uses Get-MgContext as the connection and scope validation source' {
-        $scopes=Get-AzdRiskCaGraphPermissionScope none
         Mock Connect-MgGraph -ModuleName AzdRiskCa.Authentication {}
         Mock Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication {}
-        Mock Get-MgContext -ModuleName AzdRiskCa.Authentication { [pscustomobject]@{TenantId='11111111-1111-1111-1111-111111111111';Scopes=$scopes} }
         $configuration=[pscustomobject]@{NotificationMode='none'}
         Connect-AzdRiskCaGraph ([guid]'11111111-1111-1111-1111-111111111111') $configuration | Out-Null
         Should -Invoke Get-MgContext -ModuleName AzdRiskCa.Authentication -Times 1
@@ -69,11 +77,30 @@ Describe 'Standard cached Graph authentication' {
         }
     }
     It 'fails before planning when cached context metadata has no usable token' {
-        $scopes=Get-AzdRiskCaGraphPermissionScope none
         Mock Connect-MgGraph -ModuleName AzdRiskCa.Authentication {}
-        Mock Get-MgContext -ModuleName AzdRiskCa.Authentication { [pscustomobject]@{TenantId='11111111-1111-1111-1111-111111111111';Scopes=$scopes} }
         Mock Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication { throw 'InteractiveBrowserCredential authentication failed: User canceled authentication.' }
         $configuration=[pscustomobject]@{NotificationMode='none'}
         { Connect-AzdRiskCaGraph ([guid]'11111111-1111-1111-1111-111111111111') $configuration } | Should -Throw '*usable Microsoft Graph token*Device-code authentication is not supported*'
+    }
+
+    It 'rejects <label> before the Graph probe' -ForEach @(
+        @{ label = 'a device-code credential'; field = 'TokenCredentialType'; value = 'DeviceCode'; expected = '*delegated browser or broker*' }
+        @{ label = 'an app-only context'; field = 'AuthType'; value = 'AppOnly'; expected = '*delegated browser or broker*' }
+        @{ label = 'a foreign Graph cloud'; field = 'Environment'; value = 'USGov'; expected = '*Global environment*' }
+        @{ label = 'an empty tenant array'; field = 'TenantId'; value = @(); expected = '*requested tenant*' }
+        @{ label = 'a matching singleton tenant array'; field = 'TenantId'; value = @('11111111-1111-1111-1111-111111111111'); expected = '*requested tenant*' }
+        @{ label = 'a matching singleton credential array'; field = 'TokenCredentialType'; value = @('InteractiveBrowser'); expected = '*delegated browser or broker*' }
+        @{ label = 'a missing credential type'; field = 'TokenCredentialType'; value = $null; expected = '*incomplete authentication context*' }
+        @{ label = 'non-string scope entries'; field = 'Scopes'; value = @(1, 2); expected = '*invalid delegated scope metadata*' }
+    ) {
+        Mock Connect-MgGraph -ModuleName AzdRiskCa.Authentication {}
+        Mock Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication { throw 'Unexpected Graph probe.' }
+        if ($null -eq $value) { $script:riskContext.PSObject.Properties.Remove($field) }
+        else { $script:riskContext.$field = $value }
+
+        $configuration = [pscustomobject]@{ NotificationMode = 'none' }
+        { Connect-AzdRiskCaGraph ([guid]'11111111-1111-1111-1111-111111111111') $configuration } |
+            Should -Throw $expected
+        Should -Invoke Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication -Times 0 -Exactly
     }
 }

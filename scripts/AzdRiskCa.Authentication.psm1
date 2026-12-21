@@ -29,8 +29,30 @@ function Connect-AzdRiskCaGraph {
         }
         throw "Microsoft Graph connection failed. $detail"
     }
-    $context = Get-MgContext
-    if (-not $context -or $context.TenantId -ne $TenantId.Guid) { throw 'Microsoft Graph did not connect to the requested tenant.' }
+    $context = Get-MgContext -ErrorAction Stop
+    if ($null -eq $context) { throw 'Microsoft Graph did not return an authentication context.' }
+    foreach ($name in @('TenantId', 'AuthType', 'TokenCredentialType', 'Environment', 'Scopes')) {
+        if ($null -eq $context.PSObject.Properties[$name]) {
+            throw 'Microsoft Graph returned an incomplete authentication context.'
+        }
+    }
+    if ($context.TenantId -isnot [string] -or $context.TenantId -ine $TenantId.Guid) {
+        throw 'Microsoft Graph did not connect to the requested tenant.'
+    }
+    if (($context.AuthType -isnot [string] -and $context.AuthType -isnot [Enum]) -or
+        ($context.TokenCredentialType -isnot [string] -and $context.TokenCredentialType -isnot [Enum]) -or
+        [string]$context.AuthType -ine 'Delegated' -or [string]$context.TokenCredentialType -ine 'InteractiveBrowser' -or
+        $context.Environment -isnot [string] -or $context.Environment -ine 'Global') {
+        throw 'Microsoft Graph did not return a delegated browser or broker session in the Global environment.'
+    }
+    if ($context.Scopes -is [string] -or $context.Scopes -isnot [System.Collections.IEnumerable]) {
+        throw 'Microsoft Graph returned invalid delegated scope metadata.'
+    }
+    foreach ($scope in $context.Scopes) {
+        if ($scope -isnot [string] -or [string]::IsNullOrWhiteSpace($scope)) {
+            throw 'Microsoft Graph returned invalid delegated scope metadata.'
+        }
+    }
     $missing = @($scopes | Where-Object { $_ -notin @($context.Scopes) })
     if ($missing.Count) { throw "Microsoft Graph connected without required delegated scopes: $($missing -join ', '). Reconnect with standard Connect-MgGraph and complete administrator consent in the WAM/browser prompt." }
     # Get-MgContext can return persisted account/scope metadata before this hook's
