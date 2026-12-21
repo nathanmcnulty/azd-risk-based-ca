@@ -47,6 +47,11 @@ Describe 'Canonical recommended policy payloads' {
     It 'builds exactly the nine approved names' { @($script:bodies).Count | Should -Be 9; @($script:bodies.displayName) | Should -Be @('Admin-SignInRisk-High-Block','Admin-SignInRisk-LowMedium-RequireMFA','Admin-UserRisk-MediumHigh-Block','User-SignInRisk-MediumHigh-RequireMFA','User-UserRisk-High-RiskRemediation','User-UserRisk-Any-Block-SecurityInfoRegistration','User-SignInRisk-Any-Block-SecurityInfoRegistration','User-UserRisk-Any-RequireStrongAuth-DeviceRegistration','User-SignInRisk-Any-RequireStrongAuth-DeviceRegistration') }
     It 'defaults every policy to Graph report-only state' { @($script:bodies | Where-Object state -ne 'enabledForReportingButNotEnforced').Count | Should -Be 0 }
     It 'maps explicit enabled mode to Graph enabled state' { $enabled=[pscustomobject]@{PolicyState='enabled';AdminCoverageGroupId=''}; $values=Get-AzdRiskCaPolicyBodies $enabled @($script:role) @($script:emergency) $script:strength; @($values | Where-Object state -ne 'enabled').Count | Should -Be 0 }
+    It 'rejects an unrecognized state instead of constructing enabled policies' {
+        $invalid = [pscustomobject]@{ PolicyState = 'report-onyl'; AdminCoverageGroupId = '' }
+        { Get-AzdRiskCaPolicyBodies $invalid @($script:role) @($script:emergency) $script:strength } |
+            Should -Throw '*report-onyl*'
+    }
     It 'keeps user and sign-in risk conditions separate' { foreach($body in $script:bodies){ $names=@($body.conditions.Keys); (($names -contains 'userRiskLevels') -xor ($names -contains 'signInRiskLevels')) | Should -BeTrue } }
     It 'adds every-time sign-in frequency to baseline policies only' { @($script:bodies | Where-Object sessionControls).Count | Should -Be 5; foreach($body in @($script:bodies | Select-Object -First 5)){ $body.sessionControls.signInFrequency.frequencyInterval | Should -Be 'everyTime' }; foreach($body in @($script:bodies | Select-Object -Skip 5)){ $body.PSObject.Properties.Name | Should -Not -Contain 'sessionControls' } }
     It 'targets all dynamically supplied roles and the admin coverage group' { foreach($body in @($script:bodies | Where-Object displayName -like 'Admin-*')){ $body.conditions.users.includeRoles | Should -Contain $script:role; $body.conditions.users.includeGroups | Should -Contain $script:coverage } }

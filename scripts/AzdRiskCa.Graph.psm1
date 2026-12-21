@@ -154,7 +154,7 @@ function New-AzdRiskCaPolicyBody {
         [string[]]$RiskLevels,
         [Parameter(Mandatory)][ValidateSet('block','mfa','riskRemediation','strength')][string]$Control,
         [ValidateSet('applications','registerSecurityInfo','registerDevice')][string]$Target='applications',
-        [Parameter(Mandatory)][string]$State,
+        [Parameter(Mandatory)][ValidateSet('reportOnly','enabled')][string]$State,
         [string[]]$RoleIds=@(), [string[]]$AdminGroups=@(), [string[]]$ExcludeGroups=@(), [string[]]$ExcludeUsers=@(), [string]$AuthenticationStrengthId
     )
     $conditions = [ordered]@{ users=New-AzdRiskCaUsers $Scope $RoleIds $AdminGroups $ExcludeGroups $ExcludeUsers; clientAppTypes=@('all') }
