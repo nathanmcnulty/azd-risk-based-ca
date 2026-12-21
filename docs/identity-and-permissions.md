@@ -12,7 +12,7 @@ Conditional Access policy and authentication-strength writes support Conditional
 
 Graph notification mode has a separate consent boundary. It assigns the Microsoft Graph application permission `IdentityRiskEvent.Read.All` to the Function service principal. Tenant-wide consent or assignment for that Microsoft Graph app role must be completed by a **Global Administrator or Privileged Role Administrator**; Security Administrator, Conditional Access Administrator, and Azure RBAC roles do not confer that authority. The postprovision hook also requests delegated `Application.Read.All` and `AppRoleAssignment.ReadWrite.All` in the deploying administrator's Graph context to inspect and assign the role. Those client permissions are a separate consent prerequisite and are not supplied by the feature-operation roles.
 
-The hooks reuse a valid cached Graph context when its tenant, account, cloud, and scopes match. Otherwise Microsoft Graph PowerShell uses the normal operating-system broker or browser flow. A read-only `/me` probe confirms that the current process has a usable token before planning.
+Each hook initializes Microsoft Graph PowerShell through its standard broker or browser connection. Before issuing the read-only `/me` probe, the hook requires the selected tenant, the Global Graph environment, a delegated browser or broker credential, and the requested scopes. Microsoft Graph PowerShell can initiate device-code fallback internally. The hook rejects a returned device-code context before making Graph requests. The probe confirms the process has a usable token before planning.
 
 ## Emergency access
 
