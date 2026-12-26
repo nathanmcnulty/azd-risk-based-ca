@@ -16,21 +16,12 @@ function Publish-AzdRiskCaGraphFunction {
     $ErrorActionPreference='Stop'
     $source=Join-Path (Split-Path -Parent $PSScriptRoot) 'src/risk-notification-poller'
     # A source install has no Git index. Never recurse into local build or settings files.
-    foreach ($directory in (Split-Path $source), $source, (Join-Path $source 'src'), (Join-Path $source 'test')) {
+    foreach ($directory in (Split-Path $source), $source, (Join-Path $source 'src')) {
         if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) {
             throw 'The Graph notification Function package cannot traverse a linked directory.'
         }
     }
-    $files=@(
-        'host.json', 'package.json', 'package-lock.json', 'src/core.js', 'src/index.js',
-        'test/core.test.js', 'test/failures.test.js', 'test/poll.test.js', 'test/replay-qualification.test.js'
-    )
-    # The Node 26 source package also ships a runtime test. A leftover file alone cannot opt in.
-    $manifest=Get-Item -LiteralPath (Join-Path $source 'package.json') -Force
-    if ($manifest.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The poller manifest cannot be a link.' }
-    $package=Get-Content -LiteralPath $manifest.FullName -Raw | ConvertFrom-Json
-    if ($package.engines.node -ceq '26.x') { $files+='test/runtime.test.js' }
-
+    $files=@('host.json', 'package.json', 'package-lock.json', 'src/core.js', 'src/index.js')
     foreach ($file in $files) {
         $item=Get-Item -LiteralPath (Join-Path $source $file) -Force
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
