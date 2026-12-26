@@ -20,6 +20,8 @@ Log Analytics mode is an independent Azure Monitor solution. It requires an exis
 
 Both paths use a versioned envelope containing event ID, detection time, user identifiers, risk type/level/state, source, and investigation URL. The default guided path creates a Teams managed API connection and disabled HTTP-triggered delivery Logic App. Postprovision requests a short-lived `listConsentLinks` authorization URL, opens normal browser OAuth, verifies the connection, enables the Logic App, and sends one labeled card after authorization. The callback stays inside deployment and the endpoint returns success only after the connector action succeeds. Five-minute Graph polling is about 8,640 executions per month; shared Flex grants may cover low volume, while Log Analytics ingestion and alert evaluation remain billable.
 
+**Graph polling is on hold for this candidate.** The packaged engine requires Node.js 26.x and the pinned host still selects Node.js 22. See the [runtime hold](development.md#graph-poller-runtime-hold) before deployment.
+
 Graph mode packages the checked-in Function source and asks Azure Functions Flex to build `package-lock.json` dependencies remotely. Administrators do not install Node.js for deployment. Node.js is needed only for contributor tests described in [development](development.md).
 
 During postprovision, the remote Function publish completes first, the managed identity is granted `IdentityRiskEvent.Read.All`, and only then are Conditional Access policies applied. A build failure therefore leaves neither the app-role grant nor policy changes behind.

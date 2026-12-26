@@ -1,6 +1,6 @@
 # Graph risk notification replay qualification
 
-This offline candidate tests whether per-route reservation and evidence can suppress a repeat POST after an ambiguous outcome. Run it from the repository root.
+This offline candidate tests whether per-route reservation and evidence can suppress a repeat POST after an ambiguous outcome. Run it from the repository root with the [Node.js 26 LTS toolchain](development.md#local-validation).
 
 ```sh
 node --test src/risk-notification-poller/test/replay-qualification.test.js
