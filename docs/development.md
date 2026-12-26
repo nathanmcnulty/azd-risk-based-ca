@@ -20,7 +20,7 @@ Keep release tags and the public quickstart aligned. Run the full local validati
 
 ## Source releases
 
-See [Verify a source release](release-attestation.md) for tag, provenance, and publication prerequisites.
+See [Publish a source release](release-attestation.md) for versioning and change classification.
 
 ## Microsoft references
 

@@ -76,3 +76,32 @@ This preserves Entra policies and other tenant objects by default. Set `AZD_CA_C
 ## Security and license
 
 Keep at least one tested emergency access path outside normal Conditional Access dependencies. Report vulnerabilities through [SECURITY.md](SECURITY.md). This project is released under the [Unlicense](LICENSE).
+
+## Reuse a Log Analytics workspace
+
+With azd 1.40 and PowerShell 7.6, initialize the project and select a separately managed workspace in the same
+subscription. Set the target environment's `AZURE_SUBSCRIPTION_ID` and
+`AZURE_RESOURCE_GROUP` first. Verify the required logs, retention and
+permissions for your notification mode. Listing reflects your current Azure
+CLI access and may be incomplete.
+
+```powershell
+./scripts/Select-SharedWorkspace.ps1 -Environment dev
+./scripts/Select-SharedWorkspace.ps1 -Environment dev -ResourceId $workspaceId -Apply
+```
+
+Omit `-Apply` to preview. Applying saves the workspace ID and location locally.
+It leaves notification mode, policy settings, workspace access and retention
+unchanged. Keep the workspace outside groups owned by azd applications.
+
+## Upgrade an existing project
+
+Use a separate trusted clone containing both stable release tags. From your
+initialized project, review release notes and preview with
+`./scripts/Update-Solution.ps1 -Source ../upstream -From $oldTag -To $newTag`.
+Use tags such as `v1.2.3` matching the versions in the templates. Resolve any
+conflicts manually. Repeat with `-Apply` to patch local files only. Your
+`.azure` environments remain in place. Review `git diff`, permissions and
+configuration before you choose to run `azd up`. For older installations
+missing the script, run it from the reviewed new checkout against the current
+project. If tag and template versions differ, use manual migration.
