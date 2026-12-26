@@ -58,7 +58,6 @@ Describe 'Administrator documentation and deployment packaging' {
     It 'uses Azure remote build and does not run npm during deployment' {
         $script:notifications | Should -Match '--build-remote true'
         $script:notifications | Should -Not -Match '(?m)^\s*npm\s+(install|ci)\b'
-        $script:notifications | Should -Match "Name -notin @\('node_modules','dist'\)"
     }
 
     It 'prepares Graph notification deployment before Conditional Access apply' {

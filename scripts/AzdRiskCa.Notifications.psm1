@@ -13,14 +13,30 @@ function Grant-AzdRiskCaIdentityRiskPermission {
 
 function Publish-AzdRiskCaGraphFunction {
     [CmdletBinding()] param([Parameter(Mandatory)][string]$FunctionName)
+    $ErrorActionPreference='Stop'
     $source=Join-Path (Split-Path -Parent $PSScriptRoot) 'src/risk-notification-poller'
+    # A source install has no Git index. Never recurse into local build or settings files.
+    foreach ($directory in (Split-Path $source), $source, (Join-Path $source 'src')) {
+        if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'The Graph notification Function package cannot traverse a linked directory.'
+        }
+    }
+    $files=@('host.json', 'package.json', 'package-lock.json', 'src/core.js', 'src/index.js')
+    foreach ($file in $files) {
+        $item=Get-Item -LiteralPath (Join-Path $source $file) -Force
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Expected a regular Graph notification Function file: $file"
+        }
+    }
+
     $archive=Join-Path ([System.IO.Path]::GetTempPath()) "azd-risk-ca-$([guid]::NewGuid().ToString('N')).zip"
+    $zip=[IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        # Keep the source package reproducible and let Azure Functions Flex build
-        # package-lock.json dependencies remotely. Administrators do not need Node.
-        $packageItems=@(Get-ChildItem -LiteralPath $source -Force | Where-Object Name -notin @('node_modules','dist'))
-        if (-not $packageItems) { throw 'The Graph notification Function source package is empty.' }
-        Compress-Archive -Path $packageItems.FullName -DestinationPath $archive -Force
+        try {
+            foreach ($file in $files) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $source $file), $file)
+            }
+        } finally { $zip.Dispose() }
         az functionapp deployment source config-zip --name $FunctionName --resource-group $env:AZURE_RESOURCE_GROUP --src $archive --build-remote true --only-show-errors | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Function zip deployment failed.' }
     } finally { if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force } }
