@@ -32,7 +32,16 @@ jobs:
           version=$(sed -nE 's/^  template: [^@]+@([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' azure.yaml)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
-          python3 scripts/solution_release.py "$version" "$IMPACT" > azd-solution-update.json
+          tag="v$version"
+          create_tag=false
+          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            git tag --no-sign "$tag" "$GITHUB_SHA"
+            create_tag=true
+          fi
+          python3 scripts/solution_release.py "$version" "$GITHUB_SHA" "$IMPACT" > azd-solution-update.json
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA" --silent
-          gh release create "v$version" azd-solution-update.json --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
+          if [[ "$create_tag" == true ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release create "$tag" azd-solution-update.json --verify-tag --notes-file "$RUNNER_TEMP/notes.md"

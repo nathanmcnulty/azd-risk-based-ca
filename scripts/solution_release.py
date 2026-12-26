@@ -1,4 +1,4 @@
-"""Generate the GUI release asset from reviewed changes and local stable tags."""
+"""Generate the solution GUI release asset for a verified existing tag."""
 import json
 import os
 import re
@@ -10,26 +10,40 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+NUMBER = r"(?:0|[1-9][0-9]*)"
+CORE_VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+IDENTIFIER = rf"(?:{NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+VERSION = rf"{CORE_VERSION}(?:-{IDENTIFIER}(?:\.{IDENTIFIER})*)?"
+
+
 def semver(value):
-    if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", value):
-        raise ValueError("Expected a stable version")
-    return tuple(map(int, value.split(".")))
+    if not re.fullmatch(VERSION, value):
+        raise ValueError("Expected a semantic version")
+    return tuple(map(int, value.split("-", 1)[0].split(".")))
 
 
-def release(version, impact, notes):
+def release(version, revision, impact, notes):
     target = semver(version)
     if not notes.strip() or impact not in {"routine", "configuration", "permissions", "both", "review"}:
         raise ValueError("Describe the changes and select their impact")
-    tags = [t for t in git("tag", "--list", "v*").splitlines()
-            if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+    target_tag = f"v{version}"
+    tag_ref = f"refs/tags/{target_tag}"
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or git("rev-parse", "--verify", "HEAD^{commit}") != revision:
+        raise ValueError("Expected the exact checked-out commit")
+    if git("rev-parse", "--verify", f"{tag_ref}^{{commit}}") != revision:
+        raise ValueError("The release tag must point to the checked-out commit")
+
+    tags = [tag for tag in git("tag", "--list", "v*").splitlines()
+            if tag != target_tag and re.fullmatch(rf"v{CORE_VERSION}", tag)]
     transitions = []
     if tags:
         previous = max(tags, key=lambda tag: semver(tag[1:]))
         base = semver(previous[1:])
         if base >= target:
-            raise ValueError("Bump metadata.template beyond the latest stable tag")
-        git("merge-base", "--is-ancestor", previous, "HEAD")
-        changed = set(git("diff", "--name-only", previous, "HEAD").splitlines())
+            raise ValueError("Select a version newer than the previous stable tag")
+        previous_ref = f"refs/tags/{previous}"
+        git("merge-base", "--is-ancestor", previous_ref, revision)
+        changed = set(git("diff", "--name-only", previous_ref, revision).splitlines())
         transitions.append({
             "from": previous[1:],
             "breaking": impact == "review" or target[0] != base[0],
