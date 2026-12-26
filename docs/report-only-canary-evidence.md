@@ -45,9 +45,9 @@ expectations by trusting the packet under review.
   `riskEventId`, `routeId`, `recipientId`, `witnessId`, `workflowRunId`,
   `actionId`, `messageId`, `rollbackOwnerId`, `rollbackExecutorId`,
   `terminalObserverId`, `deleteRequestId`, `readRequestId` and `auditId`.
-  These are opaque correlations in a redacted
-  projection. Keep any mapping to native references separate. The witness
-  must differ from both the operator and rollback owner.
+  These are opaque correlations in a redacted projection. Keep any mapping
+  to native references separate. The recipient witness must differ from
+  the run principal, rollback owner, rollback executor and terminal observer.
 - Approve the executor who performs rollback and the observer who checks
   the terminal state separately from the accountable owner. Record both
   actor IDs in the independent manifest and approved plan even when one

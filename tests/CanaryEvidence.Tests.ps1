@@ -8,7 +8,7 @@ BeforeAll {
     }
 
     function Get-TestPacket {
-        param([switch]$SharedActor)
+        param([switch]$SharedActor, [string]$WitnessRole = 'witnessId')
 
         # Stable synthetic IDs and historical timestamps make the example reproducible.
         $expected = [ordered]@{
@@ -35,6 +35,8 @@ BeforeAll {
             $expected.rollbackExecutorId = $expected.rollbackOwnerId
             $expected.terminalObserverId = $expected.rollbackOwnerId
         }
+        # Set the witness before building the plan, receipt and all digest links.
+        $expected.witnessId = $expected[$WitnessRole]
         $selectors = @{}
         foreach ($key in 'subscriptionId','tenantId','principalId','userIds','applicationClientIds',
             'emergencyGroupIds','emergencyUserIds') { $selectors[$key] = $expected[$key] }
@@ -182,6 +184,18 @@ Describe 'Offline canary evidence' {
         $result = Confirm-TestPacket $packet
         $result.disposition | Should -BeExactly 'supplied-report-only-evidence-matched'
         $result.nativeProofAuthenticated | Should -BeFalse
+    }
+
+    It 'rejects <Role> as recipient witness with every digest recomputed' -ForEach @(
+        @{ Role = 'rollbackExecutorId' }
+        @{ Role = 'terminalObserverId' }
+    ) {
+        $packet = Get-TestPacket -WitnessRole $Role
+        $actor = $packet.Expected[$Role]
+        $packet.Expected.witnessId | Should -BeExactly $actor
+        $packet.Artifacts.plan.witnessId | Should -BeExactly $actor
+        $packet.Artifacts.receipt.witnessId | Should -BeExactly $actor
+        { Confirm-TestPacket $packet } | Should -Throw '*expectations*'
     }
 
     It 'rejects an internally consistent chain under a different <Actor> approval' -ForEach @(

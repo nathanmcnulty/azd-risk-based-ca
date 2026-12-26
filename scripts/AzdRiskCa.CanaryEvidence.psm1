@@ -131,7 +131,7 @@ function Confirm-AzdRiskCaCanaryEvidence {
             foreach ($id in $e[$key]) { Assert-EvidenceId $id }
         }
         if ($e.userId -cnotin $e.userIds -or $e.appId -cnotin $e.applicationClientIds -or
-            $e.witnessId -in @($e.principalId, $e.rollbackOwnerId) -or
+            $e.witnessId -in @($e.principalId, $e.rollbackOwnerId, $e.rollbackExecutorId, $e.terminalObserverId) -or
             $e.route -isnot [string] -or $e.route -cnotmatch '\A(admin|user)\z' -or
             ($e.route -ceq 'user' -and $e.recipientId -cne $e.userId) -or
             $e.result -isnot [string] -or $e.result -cnotmatch '\AreportOnly(Success|Failure|Interrupted)\z') {
