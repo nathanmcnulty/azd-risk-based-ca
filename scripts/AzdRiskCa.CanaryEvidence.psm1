@@ -120,8 +120,8 @@ function Confirm-AzdRiskCaCanaryEvidence {
         $ids = @(
             'approvalId', 'runId', 'tenantId', 'subscriptionId', 'principalId', 'policyId',
             'signInId', 'userId', 'appId', 'riskEventId', 'routeId', 'recipientId', 'witnessId',
-            'workflowRunId', 'actionId', 'messageId', 'rollbackOwnerId', 'deleteRequestId',
-            'readRequestId', 'auditId'
+            'workflowRunId', 'actionId', 'messageId', 'rollbackOwnerId',
+            'rollbackExecutorId', 'terminalObserverId', 'deleteRequestId', 'readRequestId', 'auditId'
         )
         $targets = 'userIds', 'applicationClientIds', 'emergencyUserIds', 'emergencyGroupIds'
         Assert-EvidenceFieldSet $e ($ids + $targets + @('approvedAt','windowStart','windowEnd','route','result','sha256'))
@@ -195,6 +195,7 @@ function Confirm-AzdRiskCaCanaryEvidence {
                 policy = $plan.policy; observedAt = $e.approvedAt; witnessId = $e.witnessId
                 userId = $e.userId; appId = $e.appId
                 rollbackOwnerId = $e.rollbackOwnerId; rollbackAction = 'delete'
+                rollbackExecutorId = $e.rollbackExecutorId; terminalObserverId = $e.terminalObserverId
             }
             before = @{ enforced = $false }
             after = @{ enforced = $false }
@@ -207,8 +208,12 @@ function Confirm-AzdRiskCaCanaryEvidence {
                 workflowSha256 = $e.sha256.workflow; witnessId = $e.witnessId
                 redacted = $true; recipientVisible = $true
             }
-            rollback = $rollback + @{ method = 'DELETE'; status = 204; afterSha256 = $e.sha256.after }
+            rollback = $rollback + @{
+                rollbackExecutorId = $e.rollbackExecutorId
+                method = 'DELETE'; status = 204; afterSha256 = $e.sha256.after
+            }
             terminal = $rollback + @{
+                terminalObserverId = $e.terminalObserverId
                 method = 'GET'; status = 404; errorCode = 'Request_ResourceNotFound'; present = $false
                 readRequestId = $e.readRequestId; rollbackSha256 = $e.sha256.rollback
             }

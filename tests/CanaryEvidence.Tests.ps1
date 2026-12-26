@@ -8,6 +8,8 @@ BeforeAll {
     }
 
     function Get-TestPacket {
+        param([switch]$SharedActor)
+
         # Stable synthetic IDs and historical timestamps make the example reproducible.
         $expected = [ordered]@{
             approvedAt = '2025-01-01T09:50:00Z'
@@ -27,6 +29,12 @@ BeforeAll {
         $expected.applicationClientIds = @($expected.appId, '00000000-0000-4000-8000-000000000022')
         $expected.emergencyGroupIds = @('00000000-0000-4000-8000-000000000023')
         $expected.emergencyUserIds = @()
+        $expected.rollbackExecutorId = '00000000-0000-4000-8000-000000000025'
+        $expected.terminalObserverId = '00000000-0000-4000-8000-000000000026'
+        if ($SharedActor) {
+            $expected.rollbackExecutorId = $expected.rollbackOwnerId
+            $expected.terminalObserverId = $expected.rollbackOwnerId
+        }
         $selectors = @{}
         foreach ($key in 'subscriptionId','tenantId','principalId','userIds','applicationClientIds',
             'emergencyGroupIds','emergencyUserIds') { $selectors[$key] = $expected[$key] }
@@ -71,6 +79,8 @@ BeforeAll {
                     $record.userId = $expected.userId
                     $record.appId = $expected.appId
                     $record.rollbackOwnerId = $expected.rollbackOwnerId
+                    $record.rollbackExecutorId = $expected.rollbackExecutorId
+                    $record.terminalObserverId = $expected.terminalObserverId
                     $record.rollbackAction = 'delete'
                     $record.witnessId = $expected.witnessId
                 }
@@ -102,6 +112,7 @@ BeforeAll {
                     $record.witnessId = $expected.witnessId
                 }
                 rollback {
+                    $record.rollbackExecutorId = $expected.rollbackExecutorId
                     $record.rollbackOwnerId = $expected.rollbackOwnerId
                     $record.deleteRequestId = $expected.deleteRequestId
                     $record.method = 'DELETE'
@@ -109,6 +120,7 @@ BeforeAll {
                     $record.afterSha256 = $expected.sha256.after
                 }
                 terminal {
+                    $record.terminalObserverId = $expected.terminalObserverId
                     $record.rollbackOwnerId = $expected.rollbackOwnerId
                     $record.deleteRequestId = $expected.deleteRequestId
                     $record.readRequestId = $expected.readRequestId
@@ -157,6 +169,54 @@ Describe 'Offline canary evidence' {
         $result.PSObject.Properties.Name.Count | Should -Be 4
     }
 
+    It 'accepts explicitly approved <Roles> without claiming native proof' -ForEach @(
+        @{ Roles = 'separate executor and observer'; Shared = $false }
+        @{ Roles = 'owner executing and observing'; Shared = $true }
+    ) {
+        $packet = Get-TestPacket -SharedActor:$Shared
+        $plan = $packet.Artifacts.plan
+        ($plan.rollbackExecutorId -eq $plan.rollbackOwnerId) | Should -Be $Shared
+        ($plan.terminalObserverId -eq $plan.rollbackExecutorId) | Should -Be $Shared
+        $packet.Artifacts.rollback.rollbackExecutorId | Should -BeExactly $plan.rollbackExecutorId
+        $packet.Artifacts.terminal.terminalObserverId | Should -BeExactly $plan.terminalObserverId
+        $result = Confirm-TestPacket $packet
+        $result.disposition | Should -BeExactly 'supplied-report-only-evidence-matched'
+        $result.nativeProofAuthenticated | Should -BeFalse
+    }
+
+    It 'rejects an internally consistent chain under a different <Actor> approval' -ForEach @(
+        @{ Actor = 'rollbackExecutorId' }
+        @{ Actor = 'terminalObserverId' }
+    ) {
+        $packet = Get-TestPacket
+        # The plan, operation records and all digest links still agree with one another.
+        $packet.Expected[$Actor] = $packet.Expected.rollbackOwnerId
+        { Confirm-TestPacket $packet } | Should -Throw '*plan record*'
+        $packet.Expected[$Actor] = [guid]::Empty.ToString()
+        { Confirm-TestPacket $packet } | Should -Throw '*expectations*'
+    }
+
+    It 'rejects a substituted <Kind> actor after recomputing all dependent digests' -ForEach @(
+        @{ Kind = 'rollback' }
+        @{ Kind = 'terminal' }
+    ) {
+        $packet = Get-TestPacket
+        $records = $packet.Artifacts
+        $pins = $packet.Expected.sha256
+        if ($Kind -eq 'rollback') {
+            $records.rollback.rollbackExecutorId = $records.plan.terminalObserverId
+            $pins.rollback = Get-TestDigest $records.rollback
+            $records.terminal.rollbackSha256 = $pins.rollback
+            $records.audit.rollbackSha256 = $pins.rollback
+        } else {
+            $records.terminal.terminalObserverId = $records.plan.rollbackExecutorId
+        }
+        $pins.terminal = Get-TestDigest $records.terminal
+        $records.audit.terminalSha256 = $pins.terminal
+        $pins.audit = Get-TestDigest $records.audit
+        { Confirm-TestPacket $packet } | Should -Throw "*$Kind record*"
+    }
+
     It 'requires each artifact and its independent exact digest' {
         $packet = Get-TestPacket
         $expected = $packet.Expected
@@ -177,6 +237,7 @@ Describe 'Offline canary evidence' {
 
     It 'rejects <Kind>.<Field> even with a recomputed digest' -ForEach @(
         foreach ($case in @(
+            'plan.rollbackExecutorId','plan.terminalObserverId','rollback.rollbackExecutorId','terminal.terminalObserverId',
             'plan.approvalId','plan.rollbackAction','before.runId','before.tenantId','before.enforced',
             'signIn.signInId','signIn.userId','signIn.appId','signIn.evaluatedPolicyId','signIn.signInRiskLevel',
             'signIn.result','signIn.enforced','risk.signInId','risk.signInSha256','risk.riskEventId','risk.riskLevel',

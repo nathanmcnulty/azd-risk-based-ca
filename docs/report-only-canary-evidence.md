@@ -43,10 +43,16 @@ expectations by trusting the packet under review.
 - Use canonical lowercase nonzero GUIDs for `approvalId`, `runId`, `tenantId`,
   `subscriptionId`, `principalId`, `policyId`, `userId`, `appId`, `signInId`,
   `riskEventId`, `routeId`, `recipientId`, `witnessId`, `workflowRunId`,
-  `actionId`, `messageId`, `rollbackOwnerId`, `deleteRequestId`,
-  `readRequestId` and `auditId`. These are opaque correlations in a redacted
+  `actionId`, `messageId`, `rollbackOwnerId`, `rollbackExecutorId`,
+  `terminalObserverId`, `deleteRequestId`, `readRequestId` and `auditId`.
+  These are opaque correlations in a redacted
   projection. Keep any mapping to native references separate. The witness
   must differ from both the operator and rollback owner.
+- Approve the executor who performs rollback and the observer who checks
+  the terminal state separately from the accountable owner. Record both
+  actor IDs in the independent manifest and approved plan even when one
+  person fills all three roles. The run principal remains bound throughout.
+  Missing actor IDs cannot be inferred from the owner or principal.
 - Include `userIds`, `applicationClientIds`, `emergencyUserIds` and
   `emergencyGroupIds` arrays for the [existing plan](report-only-canary.md).
   Use empty arrays for unused exclusions. The selected user and app must
@@ -74,14 +80,14 @@ wrong types and mismatched correlations.
 
 | Artifact | Additional required evidence |
 | --- | --- |
-| `plan` | Approval time as `observedAt`, both window bounds, selected `userId` and `appId`, full report-only `policy` from the existing plan, `route`, `routeId`, `recipientId`, `witnessId`, `rollbackOwnerId` and `rollbackAction` equal to `delete`. |
+| `plan` | Approval time as `observedAt`, both window bounds, selected `userId` and `appId`, full report-only `policy` from the existing plan, `route`, `routeId`, `recipientId`, `witnessId`, `rollbackOwnerId`, `rollbackExecutorId`, `terminalObserverId` and `rollbackAction` equal to `delete`. |
 | `before`, `after` | Full observed `policy` with matching nested `id` and explicit `enforced: false` on each record. |
 | `signIn` | Exact `signInId`, `userId`, `appId`, `signInRiskLevel` high, matching `evaluatedPolicyId`, pinned `result` and `enforced: false`. |
 | `risk` | Same sign-in, user and app, `riskEventId`, `riskLevel` high and `signInSha256`. |
 | `workflow` | Same sign-in, user, app and risk event, selected route and recipient including `routeId`, `workflowRunId`, `actionId`, `messageId`, `riskSha256` and `actionStatus` equal to `Succeeded`. |
 | `receipt` | Same sign-in, user, app, risk event, route, recipient, workflow run, action and message. Include `workflowSha256`, independent `witnessId`, `recipientVisible: true` and `redacted: true`. |
-| `rollback` | Exact `rollbackOwnerId`, `deleteRequestId`, `afterSha256`, `method` DELETE and numeric `status` 204. |
-| `terminal` | Same owner and delete request, distinct `readRequestId`, `rollbackSha256`, `method` GET, numeric `status` 404, `errorCode` equal to `Request_ResourceNotFound` and `present: false`. |
+| `rollback` | Exact `rollbackOwnerId`, `rollbackExecutorId`, `deleteRequestId`, `afterSha256`, `method` DELETE and numeric `status` 204. |
+| `terminal` | Same owner and delete request, approved `terminalObserverId`, distinct `readRequestId`, `rollbackSha256`, `method` GET, numeric `status` 404, `errorCode` equal to `Request_ResourceNotFound` and `present: false`. |
 | `audit` | Exact `windowStart` and `windowEnd`, `auditId`, `deleteRequestId`, `complete: true`, empty `gaps` array, `enforced: false`, zero `enforcementCount` and `unexpectedChangeCount`, plus `beforeSha256`, `signInSha256`, `afterSha256`, `rollbackSha256` and `terminalSha256`. |
 
 The window includes both observations, the sign-in, risk event, successful
