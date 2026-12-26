@@ -9,7 +9,7 @@ if ($env:AZD_CA_TEAMS_AUTHORIZED -eq 'true') { Set-AzdEnvironmentValue AZD_CA_TE
 if (-not $configuration.Cleanup) { Write-Host 'Preserving Conditional Access policies and authentication strengths. Set AZD_CA_CLEANUP=true for explicit cleanup.'; return }
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Authentication.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Graph.psm1') -Force
-Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.30.0 -Force
+Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $state=Get-AzdRiskCaState
 if (-not $state) { Write-Host 'No managed tenant state was found.'; return }
 $tenantId=(az account show --query tenantId -o tsv).Trim()

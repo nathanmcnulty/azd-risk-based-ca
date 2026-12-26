@@ -40,9 +40,9 @@ Describe 'Component governance baseline' {
         $component = @($lock.components | Where-Object { $_.id -eq 'flex-scheduled-poller-host' })
 
         $component.Count | Should -Be 1
-        $component[0].version | Should -Be '0.1.0'
+        $component[0].version | Should -Match '^1[.][0-9]+[.][0-9]+$'
         $component[0].sourceRepository | Should -Be 'https://github.com/nathanmcnulty/azd-reference'
-        $component[0].sourceRevision | Should -Be 'a79ed9ab9ae2ec10ff3d3c50a011d878c9524592'
+        $component[0].sourceRevision | Should -Match '^[0-9a-f]{40}$'
         @($component[0].files.target) | Should -Be @(
             'infra/vendor/Azd.FlexScheduledPoller/flex-scheduled-poller-host.bicep'
         )

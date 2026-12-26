@@ -26,7 +26,7 @@ Install:
 - Microsoft Graph PowerShell authentication:
 
 ```powershell
-Install-PSResource Microsoft.Graph.Authentication -Scope CurrentUser
+Install-PSResource Microsoft.Graph.Authentication -Version 2.42.0 -Scope CurrentUser
 ```
 
 Use a feature operator with Security Administrator, or Conditional Access Administrator plus the read roles documented in [identity and permissions](docs/identity-and-permissions.md), and Azure permission to deploy to the selected subscription. Notification modes also create Azure role assignments and therefore need permission to assign roles. Some environments already have the required Microsoft Graph permissions consented. If Graph consent has not been completed previously, the deployment may require a **Global Administrator or Privileged Role Administrator**. Entra ID P2 or Entra Suite licensing is required for risk-based Conditional Access.

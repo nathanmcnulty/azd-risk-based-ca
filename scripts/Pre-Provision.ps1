@@ -23,8 +23,8 @@ foreach ($entry in $defaults.GetEnumerator()) {
 }
 
 $module = Get-Module -ListAvailable Microsoft.Graph.Authentication | Sort-Object Version -Descending | Select-Object -First 1
-if (-not $module -or $module.Version -lt [version]'2.30.0') { throw 'Microsoft.Graph.Authentication 2.30.0 or later is required. Install-PSResource Microsoft.Graph.Authentication -Scope CurrentUser' }
-Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.30.0 -Force
+if (-not $module -or $module.Version -lt [version]'2.42.0') { throw 'Microsoft.Graph.Authentication 2.42.0 or later is required. Install-PSResource Microsoft.Graph.Authentication -Scope CurrentUser' }
+Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $configuration=Get-AzdRiskCaConfiguration
 $tenantId=(az account show --query tenantId -o tsv)
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($tenantId)) { throw 'Azure CLI is not signed in. Run az login for the intended tenant.' }
