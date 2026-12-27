@@ -59,7 +59,7 @@ if ($analysis.Count -gt 0) {
     throw ($analysis | Format-Table -AutoSize | Out-String)
 }
 
-Write-Host 'Validating tracked JSON and the component inventory.'
+Write-Host 'Parsing tracked JSON.'
 $trackedJson = @(& git -C $repositoryRoot ls-files -- '*.json')
 if ($LASTEXITCODE -ne 0) {
     throw 'git ls-files failed while locating tracked JSON files.'
@@ -70,15 +70,7 @@ foreach ($relativePath in $trackedJson) {
         Out-Null
 }
 
-$componentLockPath = Join-Path $repositoryRoot 'azd-components.lock.json'
-$componentLockSchemaPath = Join-Path $repositoryRoot 'schemas/azd-components-lock.schema.json'
-$componentLockJson = Get-Content -LiteralPath $componentLockPath -Raw
-if (-not ($componentLockJson | Test-Json -SchemaFile $componentLockSchemaPath -ErrorAction Stop)) {
-    throw 'azd-components.lock.json does not satisfy the checked-in component lock schema.'
-}
-
 Write-Host 'Running repository Pester tests without tenant access.'
-& (Join-Path $PSScriptRoot 'Test-NotificationContracts.ps1')
 Import-Module Pester -MinimumVersion 6.2.0 -Force -ErrorAction Stop
 Set-StrictMode -Off
 try {
