@@ -1,10 +1,16 @@
 {
   "name": "azd-risk-notification-poller",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "main": "src/index.js",
-  "scripts": { "test": "node --test" },
-  "dependencies": { "@azure/functions": "^4.17.1" },
-  "engines": { "node": ">=22" }
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@azure/functions": "4.17.1"
+  },
+  "engines": {
+    "node": "26.x"
+  }
 }

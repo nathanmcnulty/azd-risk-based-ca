@@ -6,7 +6,7 @@ Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Common.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Authentication.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Graph.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Legacy.psm1') -Force
-Import-AzdEnvironment; Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.30.0 -Force
+Import-AzdEnvironment; Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $configuration=Get-AzdRiskCaConfiguration
 if (-not $InputPath) { $InputPath=Get-AzdRiskCaDataPath 'legacy-capture.json' }
 if (-not (Test-Path -LiteralPath $InputPath)) { throw "Legacy capture file not found: $InputPath. Copy docs/legacy-capture.example.json and record settings from both legacy portal pages." }

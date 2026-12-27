@@ -1,6 +1,6 @@
 # Historical risk exposure
 
-Before Conditional Access changes are applied, preprovision sends one read-only Microsoft Graph batch containing five filtered count requests. The result is saved to `reports/azd-risk-ca-historical-impact.json` and summarized in the terminal. No sign-in, risky-user, user-history, role, or group collections are downloaded for this report.
+With `AZD_CA_INCLUDE_HISTORICAL_IMPACT=true`, preprovision sends one read-only Microsoft Graph batch containing five filtered count requests. The result is saved to `reports/azd-risk-ca-historical-impact.json` and summarized in the terminal. No sign-in, risky-user, user-history, role, or group collections are downloaded for this report.
 
 The batch counts:
 

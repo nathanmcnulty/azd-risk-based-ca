@@ -8,7 +8,7 @@ PowerShell tests and Bicep validation do not authenticate to or mutate a tenant:
 ./scripts/Test-Repository.ps1
 ```
 
-The validation entry point parses and analyzes PowerShell, validates tracked JSON and the component inventory against its checked-in schema, runs the Pester and Node test suites, audits production npm dependencies, compiles Bicep without restoring external modules, and checks both committed and working changes for whitespace errors. It requires PowerShell 7.6 or later, Node.js 22, Azure CLI with exactly Bicep v0.46.1, Pester 6.2.0 or later, and PSScriptAnalyzer 1.25.0 or later. These are contributor/test dependencies and are not administrator deployment prerequisites.
+The validation entry point parses and analyzes PowerShell, validates tracked JSON and the component inventory against its checked-in schema, runs the Pester and Node test suites, audits production npm dependencies, compiles Bicep without restoring external modules, and checks both committed and working changes for whitespace errors. It requires PowerShell 7.6 or later, Node.js 26, Azure CLI with exactly Bicep v0.46.1, Pester 6.2.0 or later, and PSScriptAnalyzer 1.25.0 or later. These are contributor/test dependencies and are not administrator deployment prerequisites.
 
 The repository-level `azd-components.lock.json` is the inventory used by `azd-reference` governance tooling. It pins the adopted `azure-monitor-scheduled-query-notifications` and `flex-scheduled-poller-host` components with their versions, immutable source revisions, and per-file hashes. Keep those records aligned with the vendored files; do not list merely similar solution-owned code as an adopted component.
 
@@ -20,7 +20,7 @@ Keep release tags and the public quickstart aligned. Run the full local validati
 
 ## Source releases
 
-See [Verify a source release](release-attestation.md) for tag, provenance, and publication prerequisites.
+See [Publish a source release](release-attestation.md) for versioning and change classification.
 
 ## Microsoft references
 

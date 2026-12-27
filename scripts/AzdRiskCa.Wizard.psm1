@@ -1,14 +1,14 @@
 Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Common.psm1')
+
 function Test-AzdRiskCaInteractiveSession {
-    return -not ($env:CI -or $env:AZD_NON_INTERACTIVE -eq 'true' -or [Console]::IsInputRedirected)
+    return Test-AzdRiskCaInteractiveSetup
 }
 
 function Set-AzdRiskCaWizardEnvironmentValue {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][AllowEmptyString()][string]$Value)
-    azd env set $Name $Value | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Unable to save '$Name' to the azd environment." }
-    Set-Item -Path "env:$Name" -Value $Value
+    Set-AzdEnvironmentValue $Name $Value
 }
 
 function Read-AzdRiskCaRequiredChoice {
@@ -106,31 +106,36 @@ function Invoke-AzdRiskCaFirstRunWizard {
     if (-not $values.AZD_CA_EMERGENCY_ACCESS_GROUP_ID) {
         Write-Warning 'No emergency access group was selected. The signed-in operator will be excluded as a temporary single-user failsafe; prepare a durable emergency path before enablement.'
     }
-    $values.AZD_CA_ADMIN_COVERAGE_GROUP_ID = Read-AzdRiskCaOptionalGuid 'Optional administrator coverage group object ID'
-    $values.AZD_CA_ADDITIONAL_EXCLUDE_GROUP_IDS = Read-AzdRiskCaExcludeGroups
-    $values.AZD_CA_USE_TAP_AUTH_STRENGTH = (Read-AzdRiskCaRequiredChoice 'Use a Temporary Access Pass authentication strength for device registration? (yes/no)' 'no' @('yes','no')) -eq 'yes' ? 'true' : 'false'
-    $values.AZD_CA_NOTIFICATION_MODE = Read-AzdRiskCaRequiredChoice 'Notification backend (none/graph/logAnalytics)' 'none' @('none','graph','logAnalytics')
-    $values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE = 'adminConfigured'
-    if ($values.AZD_CA_NOTIFICATION_MODE -ne 'none') {
-        $values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE = Read-AzdRiskCaRequiredChoice 'Teams delivery (adminConfigured/workflowWebhook)' 'adminConfigured' @('adminConfigured','workflowWebhook')
-        if ($values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE -eq 'adminConfigured') {
-            $values.AZD_CA_ADMIN_TEAMS_CHANNEL_LINK = Read-AzdRiskCaTeamsChannelLink
-            $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = ''
+    $values.AZD_CA_NOTIFICATION_MODE = 'none'
+    $values.AZD_CA_USE_TAP_AUTH_STRENGTH = 'false'
+    $advanced = Read-AzdRiskCaRequiredChoice 'Configure optional coverage, TAP or notifications? (yes/no)' 'no' @('yes','no')
+    if ($advanced -eq 'yes') {
+        $values.AZD_CA_ADMIN_COVERAGE_GROUP_ID = Read-AzdRiskCaOptionalGuid 'Optional administrator coverage group object ID'
+        $values.AZD_CA_ADDITIONAL_EXCLUDE_GROUP_IDS = Read-AzdRiskCaExcludeGroups
+        $values.AZD_CA_USE_TAP_AUTH_STRENGTH = (Read-AzdRiskCaRequiredChoice 'Use a Temporary Access Pass authentication strength for device registration? (yes/no)' 'no' @('yes','no')) -eq 'yes' ? 'true' : 'false'
+        $values.AZD_CA_NOTIFICATION_MODE = Read-AzdRiskCaRequiredChoice 'Notification backend (none/graph/logAnalytics)' 'none' @('none','graph','logAnalytics')
+        $values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE = 'adminConfigured'
+        if ($values.AZD_CA_NOTIFICATION_MODE -ne 'none') {
+            $values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE = Read-AzdRiskCaRequiredChoice 'Teams delivery (adminConfigured/workflowWebhook)' 'adminConfigured' @('adminConfigured','workflowWebhook')
+            if ($values.AZD_CA_ADMIN_TEAMS_DELIVERY_MODE -eq 'adminConfigured') {
+                $values.AZD_CA_ADMIN_TEAMS_CHANNEL_LINK = Read-AzdRiskCaTeamsChannelLink
+                $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = ''
+            } else {
+                $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = Read-AzdRiskCaHttpsUrl 'Existing Teams administrator workflow callback URL' -Required
+                $values.AZD_CA_ADMIN_TEAMS_CHANNEL_LINK = ''
+            }
+            $values.AZD_CA_USER_TEAMS_WORKFLOW_URL = Read-AzdRiskCaHttpsUrl 'Optional internal-user Teams workflow callback URL'
         } else {
-            $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = Read-AzdRiskCaHttpsUrl 'Existing Teams administrator workflow callback URL' -Required
             $values.AZD_CA_ADMIN_TEAMS_CHANNEL_LINK = ''
+            $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = ''
+            $values.AZD_CA_USER_TEAMS_WORKFLOW_URL = ''
         }
-        $values.AZD_CA_USER_TEAMS_WORKFLOW_URL = Read-AzdRiskCaHttpsUrl 'Optional internal-user Teams workflow callback URL'
-    } else {
-        $values.AZD_CA_ADMIN_TEAMS_CHANNEL_LINK = ''
-        $values.AZD_CA_ADMIN_TEAMS_WORKFLOW_URL = ''
-        $values.AZD_CA_USER_TEAMS_WORKFLOW_URL = ''
+        if ($values.AZD_CA_NOTIFICATION_MODE -eq 'logAnalytics') {
+            $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_RESOURCE_ID = Read-AzdRiskCaWorkspaceId
+            $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = (Read-Host 'Existing Log Analytics workspace location').Trim()
+            while (-not $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION) { Write-Warning 'Workspace location is required.'; $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = (Read-Host 'Existing Log Analytics workspace location').Trim() }
+        } else { $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_RESOURCE_ID = ''; $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = '' }
     }
-    if ($values.AZD_CA_NOTIFICATION_MODE -eq 'logAnalytics') {
-        $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_RESOURCE_ID = Read-AzdRiskCaWorkspaceId
-        $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = (Read-Host 'Existing Log Analytics workspace location').Trim()
-        while (-not $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION) { Write-Warning 'Workspace location is required.'; $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = (Read-Host 'Existing Log Analytics workspace location').Trim() }
-    } else { $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_RESOURCE_ID = ''; $values.AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION = '' }
 
     Write-Host ''
     Write-Host 'Review local setup choices:' -ForegroundColor Cyan

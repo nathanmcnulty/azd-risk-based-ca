@@ -24,7 +24,8 @@ Describe 'Administrator documentation and deployment packaging' {
     }
 
     It 'keeps the administrator quickstart free of Node prerequisites' {
-        $script:readme | Should -Match 'azd init -t nathanmcnulty/azd-risk-based-ca && azd up'
+        $script:readme | Should -Match '(?m)^azd init -t nathanmcnulty/azd-risk-based-ca \.'
+        $script:readme | Should -Match '(?m)^azd up\r?$'
         $script:readme | Should -Not -Match '(?i)Node\.js.*(required|prerequisite)'
         $script:readme | Should -Match 'docs/development\.md'
     }
@@ -50,7 +51,7 @@ Describe 'Administrator documentation and deployment packaging' {
             'AZD_CA_USER_TEAMS_WORKFLOW_URL', 'AZD_CA_ADMIN_TEAMS_CHANNEL_LINK',
             'AZD_CA_ADMIN_TEAMS_TEAM_ID', 'AZD_CA_ADMIN_TEAMS_CHANNEL_ID',
             'AZD_CA_LOG_ANALYTICS_WORKSPACE_RESOURCE_ID', 'AZD_CA_LOG_ANALYTICS_WORKSPACE_LOCATION',
-            'AZD_CA_TEST_TEAMS_DELIVERY', 'AZD_CA_CLEANUP', 'AZD_CA_SETUP_COMPLETE')) {
+            'AZD_CA_TEST_TEAMS_DELIVERY', 'AZD_CA_INCLUDE_HISTORICAL_IMPACT', 'AZD_CA_CONFIRM_ENABLED_TENANT_ID', 'AZD_CA_CLEANUP', 'AZD_CA_SETUP_COMPLETE')) {
             $script:configurationGuide | Should -Match ([regex]::Escape($name))
         }
     }

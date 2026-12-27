@@ -3,9 +3,13 @@ Set-StrictMode -Version Latest
 function Import-AzdEnvironment {
     [CmdletBinding()] param()
     if (-not (Get-Command azd -ErrorAction SilentlyContinue)) { throw 'Azure Developer CLI (azd) was not found on PATH.' }
-    foreach ($line in (azd env get-values)) {
+    $selection = if ($env:AZURE_ENV_NAME) { @('-e', $env:AZURE_ENV_NAME) }
+    $values = azd -C (Split-Path -Parent $PSScriptRoot) env get-values @selection --no-prompt
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read the azd environment. Run azd init or select an existing environment.' }
+    foreach ($line in $values) {
         if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains('=')) { continue }
         $parts = $line.Split('=', 2)
+        if ($parts[0] -in @('AZD_NON_INTERACTIVE', 'CI')) { continue }
         $value = $parts[1]
         if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
             $value = $value.Substring(1, $value.Length - 2).Replace('\"', '"')
@@ -16,9 +20,33 @@ function Import-AzdEnvironment {
 
 function Set-AzdEnvironmentValue {
     [CmdletBinding()] param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][AllowEmptyString()][string]$Value)
-    azd env set $Name $Value | Out-Null
+    $selection = if ($env:AZURE_ENV_NAME) { @('-e', $env:AZURE_ENV_NAME) }
+    azd -C (Split-Path -Parent $PSScriptRoot) env set $Name $Value @selection --no-prompt | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Unable to set azd environment value '$Name'." }
     Set-Item -Path "env:$Name" -Value $Value
+}
+
+function Test-AzdRiskCaInteractiveSetup {
+    return -not ([Console]::IsInputRedirected -or $env:CI -match '^(1|true|yes)$' -or
+        $env:AZD_NON_INTERACTIVE -match '^(1|true|yes)$')
+}
+
+function Get-AzdRiskCaAzureOperatorContext {
+    $subscription = if ($env:AZURE_SUBSCRIPTION_ID) { @('--subscription', $env:AZURE_SUBSCRIPTION_ID) }
+    $rawContext = az account show @subscription --output json
+    if ($LASTEXITCODE -ne 0 -or -not $rawContext) {
+        throw 'Azure CLI could not resolve the deployment account. Run az login for the intended tenant and administrator.'
+    }
+    $context = $rawContext | ConvertFrom-Json
+    $tenantId = [guid]::Empty
+    if ($context.user.type -ine 'user' -or $context.user.name -notmatch '^[^@\s]+@[^@\s]+$' -or
+        -not [guid]::TryParse($context.tenantId, [ref]$tenantId) -or $tenantId -eq [guid]::Empty) {
+        throw 'The Azure CLI subscription must resolve to a tenant and a signed-in administrator user.'
+    }
+    if ($env:AZURE_TENANT_ID -and $tenantId.Guid -ine $env:AZURE_TENANT_ID) {
+        throw 'The Azure CLI subscription tenant does not match AZURE_TENANT_ID in the azd environment.'
+    }
+    return [pscustomobject]@{ TenantId = $tenantId; Account = [string]$context.user.name }
 }
 
 function ConvertTo-AzdRiskCaBoolean {
@@ -70,6 +98,33 @@ function Assert-AzdRiskCaHttpsSecret {
 function Assert-AzdRiskCaTenantConfirmation {
     [CmdletBinding()] param([Parameter(Mandatory)][string]$ExpectedTenantId, [AllowNull()][AllowEmptyString()][string]$Actual)
     if ([string]::IsNullOrWhiteSpace($Actual) -or $Actual.Trim() -ne $ExpectedTenantId) { throw 'Tenant confirmation did not match. The requested state transition was cancelled.' }
+}
+
+function Confirm-AzdRiskCaEnabledSetup {
+    param([object]$Configuration, [guid]$TenantId, [switch]$AllowPrompt)
+
+    if ($Configuration.PolicyState -ne 'enabled') { return }
+    $confirmation = $env:AZD_CA_CONFIRM_ENABLED_TENANT_ID
+    if (-not $confirmation) {
+        if (-not $AllowPrompt) {
+            throw 'Enabled policies require AZD_CA_CONFIRM_ENABLED_TENANT_ID to match the deployment tenant for noninteractive setup.'
+        }
+        $confirmation = Read-Host "Type tenant ID $TenantId to authorize enabled Conditional Access policies"
+    }
+    Assert-AzdRiskCaTenantConfirmation $TenantId.Guid $confirmation
+    Assert-AzdRiskCaEnforcementMigrationState $Configuration
+}
+
+function Assert-AzdRiskCaEnforcementMigrationState {
+    param([object]$Configuration)
+    if ($Configuration.PolicyState -ne 'enabled') { return }
+    $migrationPath = Get-AzdRiskCaDataPath 'legacy-migration-state.json'
+    if (Test-Path -LiteralPath $migrationPath) {
+        $migration = Get-Content -LiteralPath $migrationPath -Raw | ConvertFrom-Json -Depth 100
+        if ($migration.stage -in @('staged', 'cutoverIncomplete')) {
+            throw 'Legacy migration is pending. Complete cutover or retire the migration before enabling the nine recommended policies.'
+        }
+    }
 }
 
 function ConvertFrom-AzdRiskCaTeamsChannelLink {

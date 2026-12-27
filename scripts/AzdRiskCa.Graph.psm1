@@ -448,4 +448,82 @@ function Remove-AzdRiskCaManagedObjects {
     }
 }
 
+function Get-AzdRiskCaReviewPath {
+    $environment = if ($env:AZURE_ENV_NAME) { $env:AZURE_ENV_NAME } else { 'default' }
+    # Match azd's environment directory names without allowing a path.
+    if ($environment -cnotmatch '\A[A-Za-z0-9_.()-]{1,64}\z' -or $environment -match '\A\.+\z' -or
+        ($IsWindows -and ($environment.EndsWith('.') -or
+            $environment -match '\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)'))) {
+        throw 'Invalid azd environment name for enforcement review.'
+    }
+    Join-Path (Split-Path -Parent $PSScriptRoot) ".azure/$environment/enforcement-review.sha256"
+}
+
+function Get-AzdRiskCaReviewDigest {
+    param($Plan, [string] $Account)
+
+    function ConvertTo-OrderedReviewValue($Value) {
+        if ($Value -is [System.Collections.IDictionary]) {
+            $ordered = [ordered]@{}
+            foreach ($key in ($Value.Keys | Sort-Object -CaseSensitive)) {
+                $ordered[$key] = ConvertTo-OrderedReviewValue $Value[$key]
+            }
+            return $ordered
+        }
+        if ($Value -is [array]) {
+            return ,@($Value | ForEach-Object { ConvertTo-OrderedReviewValue $_ })
+        }
+        return $Value
+    }
+
+    # Hash the mutation plan and target, without generated timestamps, inventory
+    # or informational warnings. Only the digest is written to local state.
+    $review = @{
+        account = $Account
+        environment = $env:AZURE_ENV_NAME
+        subscription = $env:AZURE_SUBSCRIPTION_ID
+        plan = $Plan | Select-Object tenantId, policyState, configuration, authenticationStrength, policies
+    }
+    $value = $review | ConvertTo-Json -Depth 100 -Compress -WarningAction Stop | ConvertFrom-Json -AsHashtable -Depth 100 -DateKind String
+    $json = ConvertTo-OrderedReviewValue $value | ConvertTo-Json -Depth 100 -Compress -WarningAction Stop
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
+}
+
+function Clear-AzdRiskCaEnforcementReview {
+    $path = Get-AzdRiskCaReviewPath
+    if (Test-Path -LiteralPath $path) { [IO.File]::Delete($path) }
+}
+
+function Save-AzdRiskCaEnforcementReview {
+    param($Plan, [string] $Account)
+    $path = Get-AzdRiskCaReviewPath
+    $digest = Get-AzdRiskCaReviewDigest $Plan $Account
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+    $temporary = "$path.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, $digest)
+        [IO.File]::Move($temporary, $path, $true)
+    } finally {
+        [IO.File]::Delete($temporary)
+    }
+}
+
+function Use-AzdRiskCaEnforcementReview {
+    param($Plan, [string] $Account)
+    $path = Get-AzdRiskCaReviewPath
+    $claimed = "$path.$([guid]::NewGuid().ToString('N')).used"
+    try {
+        [IO.File]::Move($path, $claimed)
+    } catch [IO.IOException] {
+        throw 'No pre-provision enforcement review is available. Run azd up to review the current plan.'
+    }
+    try {
+        if ([IO.File]::ReadAllText($claimed) -cne (Get-AzdRiskCaReviewDigest $Plan $Account)) {
+            throw 'The enforcement plan or target changed after pre-provision review. Run azd up to review the current plan.'
+        }
+    } finally {
+        [IO.File]::Delete($claimed)
+    }
+}
+
 Export-ModuleMember -Function *

@@ -6,8 +6,8 @@
   "prerequisites": [
     { "id": "azd", "name": "Azure Developer CLI", "kind": "tool", "minimumVersion": "1.23.0", "required": true, "installProvider": "manual" },
     { "id": "az-cli", "name": "Azure CLI", "kind": "tool", "minimumVersion": "2.60.0", "required": true, "installProvider": "azdTool", "installId": "az-cli" },
-    { "id": "pwsh", "name": "PowerShell", "kind": "tool", "minimumVersion": "7.4.0", "required": true, "installProvider": "manual" },
-    { "id": "microsoft-graph-authentication", "name": "Microsoft Graph PowerShell authentication", "kind": "powershellModule", "minimumVersion": "2.30.0", "required": true, "installProvider": "psResource", "installId": "Microsoft.Graph.Authentication" }
+    { "id": "pwsh", "name": "PowerShell", "kind": "tool", "minimumVersion": "7.6.0", "required": true, "installProvider": "manual" },
+    { "id": "microsoft-graph-authentication", "name": "Microsoft Graph PowerShell authentication", "kind": "powershellModule", "minimumVersion": "2.42.0", "required": true, "installProvider": "psResource", "installId": "Microsoft.Graph.Authentication" }
   ],
   "connections": [
     { "id": "azd", "name": "Azure Developer CLI", "required": true, "reason": "Manage environment values and optional Azure notification resources." },

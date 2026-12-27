@@ -5,7 +5,7 @@ Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Common.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Authentication.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Graph.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Legacy.psm1') -Force
-Import-AzdEnvironment; Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.30.0 -Force
+Import-AzdEnvironment; Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $configuration=Get-AzdRiskCaConfiguration; $migrationPath=Get-AzdRiskCaDataPath 'legacy-migration-state.json'
 if (-not (Test-Path -LiteralPath $migrationPath)) { throw 'No legacy migration state exists.' }
 $migration=Get-Content -LiteralPath $migrationPath -Raw | ConvertFrom-Json -Depth 100; $recommended=Get-AzdRiskCaState

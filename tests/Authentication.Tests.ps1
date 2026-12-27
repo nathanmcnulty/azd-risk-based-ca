@@ -6,7 +6,7 @@ BeforeAll {
         function script:Connect-MgGraph {
             [CmdletBinding()]
             param([string] $TenantId, [string[]] $Scopes, [string] $ContextScope,
-                [switch] $NoWelcome, [switch] $UseDeviceAuthentication)
+                [switch] $NoWelcome, [switch] $UseDeviceAuthentication, [securestring] $AccessToken)
 
             throw 'Unexpected unmocked Connect-MgGraph call.'
         }
@@ -27,8 +27,9 @@ BeforeAll {
     }
 }
 Describe 'Least-privilege delegated scopes' {
-    It 'includes the read scopes required for historical impact and operator fallback resolution' {
-        (Get-AzdRiskCaGraphPermissionScope none) | Should -Be @('AuditLog.Read.All','Group.Read.All','IdentityRiskyUser.Read.All','Policy.Read.All','Policy.ReadWrite.ConditionalAccess','RoleManagement.Read.Directory','User.Read')
+    It 'includes historical-impact scopes only when requested' {
+        (Get-AzdRiskCaGraphPermissionScope none -SkipGroups) | Should -Be @('Policy.Read.All','Policy.ReadWrite.ConditionalAccess','RoleManagement.Read.Directory','User.Read')
+        (Get-AzdRiskCaGraphPermissionScope none -IncludeHistoricalImpact) | Should -Be @('AuditLog.Read.All','Group.Read.All','IdentityRiskyUser.Read.All','Policy.Read.All','Policy.ReadWrite.ConditionalAccess','RoleManagement.Read.Directory','User.Read')
     }
     It 'requests app assignment permissions only for Graph polling' { Get-AzdRiskCaGraphPermissionScope graph | Should -Contain 'AppRoleAssignment.ReadWrite.All'; Get-AzdRiskCaGraphPermissionScope none | Should -Not -Contain 'AppRoleAssignment.ReadWrite.All'; Get-AzdRiskCaGraphPermissionScope logAnalytics | Should -Not -Contain 'Application.Read.All' }
 }
@@ -43,6 +44,25 @@ Describe 'Standard cached Graph authentication' {
             Scopes = @(Get-AzdRiskCaGraphPermissionScope none)
         }
         Mock Get-MgContext -ModuleName AzdRiskCa.Authentication { $script:riskContext }
+    }
+
+    It 'uses only the fixed process token in a noninteractive hook' {
+        $script:riskContext.AuthType = 'UserProvidedAccessToken'
+        $script:riskContext.TokenCredentialType = 'UserProvidedAccessToken'
+        $script:riskContext | Add-Member NoteProperty ContextScope Process
+        $script:riskContext | Add-Member NoteProperty Account admin@example.invalid
+        Mock az -ModuleName AzdRiskCa.Authentication {
+            $global:LASTEXITCODE = 0
+            'synthetic-token'
+        }
+        Mock Connect-MgGraph -ModuleName AzdRiskCa.Authentication {}
+        Mock Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication {}
+        $configuration = [pscustomobject]@{ NotificationMode = 'none' }
+        Connect-AzdRiskCaGraph ([guid]$script:riskContext.TenantId) $configuration -ExpectedAccount admin@example.invalid -NonInteractive | Out-Null
+        Should -Invoke Connect-MgGraph -ModuleName AzdRiskCa.Authentication -Times 1 -Exactly -ParameterFilter {
+            $null -ne $AccessToken -and -not $Scopes -and -not $UseDeviceAuthentication
+        }
+        Should -Invoke Invoke-MgGraphRequest -ModuleName AzdRiskCa.Authentication -Times 1 -Exactly
     }
 
     It 'always hydrates the current process with ordinary Connect-MgGraph' {

@@ -7,19 +7,32 @@ Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Authentication.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Graph.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Notifications.psm1') -Force
 Import-AzdEnvironment
-Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.30.0 -Force
+Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $configuration=Get-AzdRiskCaConfiguration
-$tenantId=(az account show --query tenantId -o tsv).Trim()
-Connect-AzdRiskCaGraph ([guid]$tenantId) $configuration | Out-Null
+$interactive = Test-AzdRiskCaInteractiveSetup
+$operator = Get-AzdRiskCaAzureOperatorContext
+$tenantId = $operator.TenantId
+if (-not $interactive) { Confirm-AzdRiskCaEnabledSetup $configuration $tenantId }
+$usesGroups = $configuration.EmergencyAccessGroupId -or $configuration.AdminCoverageGroupId -or $configuration.AdditionalExcludeGroupIds.Count
+Connect-AzdRiskCaGraph $tenantId $configuration -ExpectedAccount $operator.Account `
+    -NonInteractive:(-not $interactive) -SkipGroups:(-not $usesGroups) | Out-Null
+
+$existingState=Get-AzdRiskCaState
+$plan=New-AzdRiskCaPlan $configuration $existingState
+if ($interactive -and $configuration.PolicyState -eq 'enabled') {
+    Use-AzdRiskCaEnforcementReview $plan $operator.Account
+    Assert-AzdRiskCaEnforcementMigrationState $configuration
+} else {
+    Clear-AzdRiskCaEnforcementReview
+}
 
 if ($configuration.NotificationMode -ne 'none' -and $configuration.AdminTeamsDeliveryMode -eq 'adminConfigured') {
     if (-not $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID -or -not $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID) { throw 'Teams delivery infrastructure outputs are missing.' }
     if (-not (Complete-AzdRiskCaTeamsConnectionAuthorization $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID ([guid]$tenantId))) { throw 'Teams connection authorization was skipped; the delivery workflow remains disabled.' }
     Enable-AzdRiskCaTeamsWorkflow $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID
     $testDelivery=ConvertTo-AzdRiskCaBoolean $env:AZD_CA_TEST_TEAMS_DELIVERY $false 'AZD_CA_TEST_TEAMS_DELIVERY'
-    if ($testDelivery -or $env:AZD_CA_TEAMS_AUTHORIZED -ne 'true') {
+    if ($testDelivery) {
         Test-AzdRiskCaTeamsWorkflowDelivery $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID
-        Set-AzdEnvironmentValue AZD_CA_TEAMS_AUTHORIZED 'true'
     }
 }
 
@@ -31,8 +44,8 @@ if ($configuration.NotificationMode -eq 'graph') {
     Grant-AzdRiskCaIdentityRiskPermission $env:AZD_CA_GRAPH_FUNCTION_PRINCIPAL_ID
 }
 
-$existingState=Get-AzdRiskCaState
-$plan=New-AzdRiskCaPlan $configuration $existingState
+# Notifications may take time. Recheck the migration guard immediately before applying the reviewed plan.
+Assert-AzdRiskCaEnforcementMigrationState $configuration
 try {
     $state=Invoke-AzdRiskCaApply $plan $existingState -Checkpoint { param($checkpointState) Save-AzdRiskCaState $checkpointState } -Confirm:$false
 } catch {
