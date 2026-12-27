@@ -25,7 +25,7 @@ Describe 'Administrator documentation and deployment packaging' {
 
     It 'keeps the administrator quickstart free of Node prerequisites' {
         $script:readme | Should -Match '(?m)^azd init -t nathanmcnulty/azd-risk-based-ca \.'
-        $script:readme | Should -Match '(?m)^azd up$'
+        $script:readme | Should -Match '(?m)^azd up\r?$'
         $script:readme | Should -Not -Match '(?i)Node\.js.*(required|prerequisite)'
         $script:readme | Should -Match 'docs/development\.md'
     }
