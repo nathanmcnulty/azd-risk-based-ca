@@ -5,9 +5,16 @@ Describe 'Standalone Risk CA interactive enforcement review' {
         New-Item -ItemType Directory $root | Out-Null
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../scripts') -Destination $root -Recurse
         $scripts = Join-Path $root 'scripts'
-        foreach ($module in 'AzdRiskCa.Common', 'AzdRiskCa.Graph', 'AzdRiskCa.Authentication', 'AzdRiskCa.Wizard', 'AzdRiskCa.Notifications', 'AzdRiskCa.Impact') {
-            Import-Module (Join-Path $scripts "$module.psm1") -Force
+        foreach ($module in 'AzdRiskCa.Common', 'AzdRiskCa.Graph') {
+            $fixtureModule = Join-Path $scripts "InteractiveReviewFixture-$module.psm1"
+            Copy-Item -LiteralPath (Join-Path $scripts "$module.psm1") -Destination $fixtureModule
+            Import-Module $fixtureModule -Force
         }
+        function Invoke-AzdRiskCaFirstRunWizard {}
+        function Connect-AzdRiskCaGraph {}
+        function Get-AzdRiskCaIdentityProtectionLinks {}
+        function Publish-AzdRiskCaGraphFunction {}
+        function Grant-AzdRiskCaIdentityRiskPermission {}
         $pre = Join-Path $scripts 'Pre-Provision.ps1'
         $post = Join-Path $scripts 'Post-Provision.ps1'
         function Set-PendingMigration {
@@ -15,6 +22,10 @@ Describe 'Standalone Risk CA interactive enforcement review' {
             [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
             Set-Content -LiteralPath $path -Value '{"stage":"staged"}'
         }
+    }
+
+    AfterAll {
+        Get-Module -Name 'InteractiveReviewFixture-AzdRiskCa.*' | Remove-Module -Force
     }
 
     BeforeEach {
@@ -55,7 +66,7 @@ Describe 'Standalone Risk CA interactive enforcement review' {
         Mock Get-AzdRiskCaState {}
         Mock Save-AzdRiskCaState {}
         Mock Get-AzdRiskCaIdentityProtectionLinks { [pscustomobject]@{ riskyUsers = ''; riskySignIns = '' } }
-        Mock Read-Host -ModuleName AzdRiskCa.Common { '11111111-1111-4111-8111-111111111111' }
+        Mock Read-Host -ModuleName InteractiveReviewFixture-AzdRiskCa.Common { '11111111-1111-4111-8111-111111111111' }
         Mock Test-AzdRiskCaAppliedState { [pscustomobject]@{ valid = $true; failures = @() } }
         Mock Invoke-AzdRiskCaApply { [pscustomobject]@{} }
         Mock Publish-AzdRiskCaGraphFunction {}
@@ -70,7 +81,7 @@ Describe 'Standalone Risk CA interactive enforcement review' {
         & $pre
         & $post
         { & $post } | Should -Throw '*No pre-provision enforcement review*'
-        Should -Invoke Read-Host -ModuleName AzdRiskCa.Common -Times 1 -Exactly
+        Should -Invoke Read-Host -ModuleName InteractiveReviewFixture-AzdRiskCa.Common -Times 1 -Exactly
         Should -Invoke Invoke-AzdRiskCaApply -Times 1 -Exactly
     }
 
@@ -97,9 +108,14 @@ Describe 'Standalone Risk CA interactive enforcement review' {
         Should -Invoke Invoke-AzdRiskCaApply -Times 0 -Exactly
     }
 
-    It 'checks migration state at apply after optional work for unattended setup' {
-        Mock Test-AzdRiskCaInteractiveSetup { $false }
-        $env:AZD_CA_CONFIRM_ENABLED_TENANT_ID = '11111111-1111-4111-8111-111111111111'
+    It 'checks migration state at apply after optional work (interactive <Interactive>)' -ForEach @(
+        @{ Interactive = $true }
+        @{ Interactive = $false }
+    ) {
+        if (-not $Interactive) {
+            Mock Test-AzdRiskCaInteractiveSetup { $false }
+            $env:AZD_CA_CONFIRM_ENABLED_TENANT_ID = '11111111-1111-4111-8111-111111111111'
+        }
         $env:AZD_CA_NOTIFICATION_MODE = 'graph'
         $oldFunction = $env:AZD_CA_GRAPH_FUNCTION_NAME
         $oldPrincipal = $env:AZD_CA_GRAPH_FUNCTION_PRINCIPAL_ID
@@ -109,7 +125,7 @@ Describe 'Standalone Risk CA interactive enforcement review' {
             Mock Publish-AzdRiskCaGraphFunction { Set-PendingMigration }
             & $pre
             { & $post } | Should -Throw '*Legacy migration is pending*'
-            Should -Invoke Read-Host -ModuleName AzdRiskCa.Common -Times 0 -Exactly
+            Should -Invoke Read-Host -ModuleName InteractiveReviewFixture-AzdRiskCa.Common -Times ([int]$Interactive) -Exactly
             Should -Invoke Publish-AzdRiskCaGraphFunction -Times 1 -Exactly
             Should -Invoke Invoke-AzdRiskCaApply -Times 0 -Exactly
         } finally {
