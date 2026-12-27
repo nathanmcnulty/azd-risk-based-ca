@@ -5,7 +5,13 @@ List visible Log Analytics workspaces or bind an independently managed workspace
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]+$')][string] $Environment,
+    [Parameter(Mandatory)]
+    [ValidateScript({
+        $_ -cmatch '\A[A-Za-z0-9_.()-]{1,64}\z' -and $_ -notmatch '\A\.+\z' -and
+            -not ($IsWindows -and ($_.EndsWith('.') -or
+                $_ -match '\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)'))
+    }, ErrorMessage = 'Specify a valid azd environment name.')]
+    [string] $Environment,
     [string] $ResourceId,
     [switch] $Apply
 )
