@@ -44,19 +44,50 @@ if ($current -cne $expected -or $current -cne ($current.Split('@')[0] + '@' + $F
 }
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "azd-upgrade-$([guid]::NewGuid())")
 $patch = Join-Path $scratch.FullName 'solution.patch'
+$patchSource = @('-C', $sourcePath)
+$patchBase = $base
 try {
     # Limit updates to project files. Never copy development workflows or environment state.
     $paths = @('.', ':(exclude,icase).azure', ':(exclude,icase).github', ':(exclude,icase).env',
         ':(exclude,icase)reports', ':(exclude,icase).azdignore')
     git -C $sourcePath diff --binary --no-renames --no-ext-diff --no-textconv "--output=$patch" $base $next -- @paths
-    # An explicit Git directory prevents Git from discovering a parent repository.
-    # Use disposable metadata for an azd template that has no .git entry.
-    $gitDir = Join-Path $projectPath '.git'
-    if (-not (Test-Path -LiteralPath $gitDir)) {
-        $gitDir = Join-Path $scratch.FullName 'git'
-        git init --quiet --bare $gitDir
+    # Keep the line-ending attributes private and prevent parent repository discovery.
+    $gitDir = Join-Path $scratch.FullName 'git'
+    git init --quiet --bare $gitDir
+    $projectGit = @('-c', 'core.autocrlf=false', "--git-dir=$gitDir", "--work-tree=$projectPath")
+    $numstat = Join-Path $scratch.FullName 'numstat'
+    $baseFile = Join-Path $scratch.FullName 'base-file'
+    git @projectGit apply --numstat -z -- $patch > $numstat
+    $attributes = @(
+        foreach ($entry in [IO.File]::ReadAllText($numstat).Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) {
+            # Git reports binary patches with dashes instead of numeric line counts.
+            if ($entry -notmatch '^[0-9]+\t[0-9]+\t') { continue }
+            $relativePath = $entry.Substring($Matches[0].Length)
+            $filePath = $projectPath
+            foreach ($part in $relativePath.Split('/')) {
+                $filePath = [IO.Path]::Combine($filePath, $part)
+                $item = Get-Item -LiteralPath $filePath -Force -ErrorAction Ignore
+                if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { break }
+            }
+            if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            $content = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($filePath))
+            if ($content -notmatch '\r\n' -or $content -match '(?<!\r)\n|\r(?!\n)|\x00') { continue }
+
+            # A release blob already stored as CRLF needs its original patch bytes.
+            if (-not (git --literal-pathspecs @patchSource ls-tree -r --name-only $patchBase -- $relativePath)) { continue }
+            git @patchSource cat-file blob "${patchBase}:$relativePath" > $baseFile
+            if ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($baseFile)).Contains("`r`n")) { continue }
+
+            # Escape the attribute pattern literally before applying Git's C-style quoting.
+            $pattern = $relativePath -creplace '[\\*?\[\]]', '\$0'
+            $pattern = $pattern.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
+            '"/{0}" text eol=crlf' -f $pattern
+        }
+    )
+    if ($attributes.Count -gt 0) {
+        [void] [IO.Directory]::CreateDirectory((Join-Path $gitDir 'info'))
+        Set-Content -LiteralPath (Join-Path $gitDir 'info/attributes') -Value $attributes -Encoding utf8NoBOM
     }
-    $projectGit = @("--git-dir=$gitDir", "--work-tree=$projectPath")
     git @projectGit apply --stat -- $patch
     git @projectGit apply --check -- $patch
     if ($Apply) {
