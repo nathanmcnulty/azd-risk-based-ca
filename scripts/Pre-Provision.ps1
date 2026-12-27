@@ -9,6 +9,7 @@ Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Graph.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Impact.psm1') -Force
 
 Import-AzdEnvironment
+Clear-AzdRiskCaEnforcementReview
 Invoke-AzdRiskCaFirstRunWizard | Out-Null
 $module = Get-Module -ListAvailable Microsoft.Graph.Authentication | Sort-Object Version -Descending | Select-Object -First 1
 if (-not $module -or $module.Version -lt [version]'2.42.0') { throw 'Microsoft.Graph.Authentication 2.42.0 or later is required. Install-PSResource Microsoft.Graph.Authentication -Scope CurrentUser' }
@@ -66,4 +67,7 @@ Write-Host "Risky sign-ins report: $($identityProtectionLinks.riskySignIns)"
 Write-Host "Conditional Access plan for tenant ${tenantId}: $(@($plan.policies | Where-Object action -eq 'create').Count) create, $(@($plan.policies | Where-Object action -eq 'update').Count) update, $(@($plan.policies | Where-Object action -eq 'none').Count) unchanged."
 foreach ($warning in $plan.warnings) { Write-Warning $warning }
 Write-Host "Full plan: $reportPath"
-if ($interactive) { Confirm-AzdRiskCaEnabledSetup $configuration $tenantId -AllowPrompt }
+if ($interactive -and $configuration.PolicyState -eq 'enabled') {
+    Confirm-AzdRiskCaEnabledSetup $configuration $tenantId -AllowPrompt
+    Save-AzdRiskCaEnforcementReview $plan $operator.Account
+}

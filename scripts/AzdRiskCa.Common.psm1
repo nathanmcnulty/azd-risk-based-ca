@@ -112,6 +112,12 @@ function Confirm-AzdRiskCaEnabledSetup {
         $confirmation = Read-Host "Type tenant ID $TenantId to authorize enabled Conditional Access policies"
     }
     Assert-AzdRiskCaTenantConfirmation $TenantId.Guid $confirmation
+    Assert-AzdRiskCaEnforcementMigrationState $Configuration
+}
+
+function Assert-AzdRiskCaEnforcementMigrationState {
+    param([object]$Configuration)
+    if ($Configuration.PolicyState -ne 'enabled') { return }
     $migrationPath = Get-AzdRiskCaDataPath 'legacy-migration-state.json'
     if (Test-Path -LiteralPath $migrationPath) {
         $migration = Get-Content -LiteralPath $migrationPath -Raw | ConvertFrom-Json -Depth 100

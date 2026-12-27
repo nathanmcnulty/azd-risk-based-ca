@@ -17,6 +17,15 @@ $usesGroups = $configuration.EmergencyAccessGroupId -or $configuration.AdminCove
 Connect-AzdRiskCaGraph $tenantId $configuration -ExpectedAccount $operator.Account `
     -NonInteractive:(-not $interactive) -SkipGroups:(-not $usesGroups) | Out-Null
 
+$existingState=Get-AzdRiskCaState
+$plan=New-AzdRiskCaPlan $configuration $existingState
+if ($interactive -and $configuration.PolicyState -eq 'enabled') {
+    Use-AzdRiskCaEnforcementReview $plan $operator.Account
+    Assert-AzdRiskCaEnforcementMigrationState $configuration
+} else {
+    Clear-AzdRiskCaEnforcementReview
+}
+
 if ($configuration.NotificationMode -ne 'none' -and $configuration.AdminTeamsDeliveryMode -eq 'adminConfigured') {
     if (-not $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID -or -not $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID) { throw 'Teams delivery infrastructure outputs are missing.' }
     if (-not (Complete-AzdRiskCaTeamsConnectionAuthorization $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID ([guid]$tenantId))) { throw 'Teams connection authorization was skipped; the delivery workflow remains disabled.' }
@@ -35,8 +44,8 @@ if ($configuration.NotificationMode -eq 'graph') {
     Grant-AzdRiskCaIdentityRiskPermission $env:AZD_CA_GRAPH_FUNCTION_PRINCIPAL_ID
 }
 
-$existingState=Get-AzdRiskCaState
-$plan=New-AzdRiskCaPlan $configuration $existingState
+# Notifications may take time. Recheck the migration guard immediately before applying the reviewed plan.
+Assert-AzdRiskCaEnforcementMigrationState $configuration
 try {
     $state=Invoke-AzdRiskCaApply $plan $existingState -Checkpoint { param($checkpointState) Save-AzdRiskCaState $checkpointState } -Confirm:$false
 } catch {
