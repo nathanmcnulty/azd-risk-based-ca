@@ -450,7 +450,12 @@ function Remove-AzdRiskCaManagedObjects {
 
 function Get-AzdRiskCaReviewPath {
     $environment = if ($env:AZURE_ENV_NAME) { $env:AZURE_ENV_NAME } else { 'default' }
-    if ($environment -notmatch '\A[A-Za-z0-9_-]+\z') { throw 'Invalid azd environment name for enforcement review.' }
+    # Match azd's environment directory names without allowing a path.
+    if ($environment -cnotmatch '\A[A-Za-z0-9_.()-]{1,64}\z' -or $environment -match '\A\.+\z' -or
+        ($IsWindows -and ($environment.EndsWith('.') -or
+            $environment -match '\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)'))) {
+        throw 'Invalid azd environment name for enforcement review.'
+    }
     Join-Path (Split-Path -Parent $PSScriptRoot) ".azure/$environment/enforcement-review.sha256"
 }
 

@@ -77,7 +77,22 @@ Describe 'Standalone Risk CA interactive enforcement review' {
         foreach ($key in $prior.Keys) { [Environment]::SetEnvironmentVariable($key, $prior[$key]) }
     }
 
+    It 'runs both reportOnly hooks with environment <_>' -ForEach @('dev.v2', 'dev(pilot)') {
+        $env:AZURE_ENV_NAME = $_
+        $env:AZD_CA_POLICY_STATE = 'reportOnly'
+        & $pre
+        & $post
+        Should -Invoke Read-Host -ModuleName InteractiveReviewFixture-AzdRiskCa.Common -Times 0 -Exactly
+        Should -Invoke Invoke-AzdRiskCaApply -Times 1 -Exactly
+    }
+
+    It 'rejects invalid review directory names <_>' -ForEach @('.', '..', '...', 'dev/pilot', 'dev\pilot', ('a' * 65)) {
+        $env:AZURE_ENV_NAME = $_
+        { Clear-AzdRiskCaEnforcementReview } | Should -Throw '*Invalid azd environment name*'
+    }
+
     It 'uses one prompt for the matching rebuilt enabled plan and consumes the review' {
+        $env:AZURE_ENV_NAME = 'enforced.v2(pilot)'
         & $pre
         & $post
         { & $post } | Should -Throw '*No pre-provision enforcement review*'
