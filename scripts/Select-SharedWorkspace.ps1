@@ -12,8 +12,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+$projectRoot = Split-Path -Parent $PSScriptRoot
+
 function Get-Setting([string] $Key) {
-    $value = azd env get-value $Key -e $Environment --no-prompt 2>$null
+    $value = azd -C $projectRoot env get-value $Key -e $Environment --no-prompt 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $value) { throw "Missing $Key in the selected environment." }
     return "$value".Trim()
 }
@@ -42,14 +44,14 @@ $workspace = $raw | ConvertFrom-Json
 if ($workspace.id -ne $ResourceId -or $workspace.state -ne 'Succeeded' -or $workspace.location -notmatch '^[a-zA-Z0-9]+$') {
     throw 'Workspace identity, provisioning or location could not be validated.'
 }
-$solution = (Select-String -Path ./azure.yaml -Pattern '^name:\s+([\w-]+)\s*$').Matches.Groups[1].Value
+$solution = (Select-String -LiteralPath (Join-Path $projectRoot 'azure.yaml') -Pattern '^name:\s+([\w-]+)\s*$').Matches.Groups[1].Value
 $prefix = switch ($solution) {
     'azd-pim' { 'AZD_PIM_SENTINEL_WORKSPACE' }
     'azd-risk-based-ca' { 'AZD_CA_LOG_ANALYTICS_WORKSPACE' }
     default { throw 'This template has no shared workspace input.' }
 }
 if ($Apply) {
-    azd env set "${prefix}_RESOURCE_ID=$ResourceId" "${prefix}_LOCATION=$($workspace.location)" -e $Environment --no-prompt
+    azd -C $projectRoot env set "${prefix}_RESOURCE_ID=$ResourceId" "${prefix}_LOCATION=$($workspace.location)" -e $Environment --no-prompt
     if ($LASTEXITCODE -ne 0) { throw 'Failed to save workspace settings.' }
 }
 $workspace

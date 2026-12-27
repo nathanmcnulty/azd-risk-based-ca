@@ -9,17 +9,21 @@ Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Notifications.psm1') -Force
 Import-AzdEnvironment
 Import-Module Microsoft.Graph.Authentication -MinimumVersion 2.42.0 -Force
 $configuration=Get-AzdRiskCaConfiguration
-$tenantId=(az account show --query tenantId -o tsv).Trim()
-Connect-AzdRiskCaGraph ([guid]$tenantId) $configuration | Out-Null
+$interactive = Test-AzdRiskCaInteractiveSetup
+$operator = Get-AzdRiskCaAzureOperatorContext
+$tenantId = $operator.TenantId
+if (-not $interactive) { Confirm-AzdRiskCaEnabledSetup $configuration $tenantId }
+$usesGroups = $configuration.EmergencyAccessGroupId -or $configuration.AdminCoverageGroupId -or $configuration.AdditionalExcludeGroupIds.Count
+Connect-AzdRiskCaGraph $tenantId $configuration -ExpectedAccount $operator.Account `
+    -NonInteractive:(-not $interactive) -SkipGroups:(-not $usesGroups) | Out-Null
 
 if ($configuration.NotificationMode -ne 'none' -and $configuration.AdminTeamsDeliveryMode -eq 'adminConfigured') {
     if (-not $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID -or -not $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID) { throw 'Teams delivery infrastructure outputs are missing.' }
     if (-not (Complete-AzdRiskCaTeamsConnectionAuthorization $env:AZD_CA_TEAMS_CONNECTION_RESOURCE_ID ([guid]$tenantId))) { throw 'Teams connection authorization was skipped; the delivery workflow remains disabled.' }
     Enable-AzdRiskCaTeamsWorkflow $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID
     $testDelivery=ConvertTo-AzdRiskCaBoolean $env:AZD_CA_TEST_TEAMS_DELIVERY $false 'AZD_CA_TEST_TEAMS_DELIVERY'
-    if ($testDelivery -or $env:AZD_CA_TEAMS_AUTHORIZED -ne 'true') {
+    if ($testDelivery) {
         Test-AzdRiskCaTeamsWorkflowDelivery $env:AZD_CA_TEAMS_WORKFLOW_RESOURCE_ID
-        Set-AzdEnvironmentValue AZD_CA_TEAMS_AUTHORIZED 'true'
     }
 }
 

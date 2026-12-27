@@ -23,7 +23,7 @@ Describe 'Optional feature permission inventory' {
         $selected = @($script:manifest.requirements | Where-Object {
             $_.kind -eq 'delegated' -and ($_.defaultEnabled -or ($_.feature -eq 'graph' -and $mode -eq 'graph'))
         } | ForEach-Object permission | Sort-Object -Unique)
-        $selected | Should -Be @(Get-AzdRiskCaGraphPermissionScope $mode)
+        $selected | Should -Be @(Get-AzdRiskCaGraphPermissionScope $mode -SkipGroups)
     }
     It 'keeps runtime roles optional and separate from bootstrap consent scopes' {
         $runtime = @($script:manifest.requirements | Where-Object phase -eq runtime)

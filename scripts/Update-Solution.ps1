@@ -13,12 +13,19 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$sourcePath = (Resolve-Path -LiteralPath $Source).Path
+$sourcePath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Resolve-Path -LiteralPath $Source).ProviderPath))
 if ([version]$To.Substring(1) -le [version]$From.Substring(1)) { throw 'Select a newer release.' }
-if (!(Test-Path -LiteralPath ./azure.yaml -PathType Leaf)) { throw 'Run from your initialized template root.' }
-if ((git rev-parse --show-prefix)) { throw 'Use the project Git root.' }
-if ((git -C $sourcePath rev-parse --show-toplevel) -eq (git rev-parse --show-toplevel)) {
-    throw 'Use a separate trusted source checkout.'
+$projectPath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Get-Location).ProviderPath))
+if (!(Test-Path -LiteralPath ./azure.yaml -PathType Leaf)) {
+    throw 'Run this script from its initialized template root.'
+}
+$sourceRoot = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((git -C $sourcePath rev-parse --show-toplevel)))
+$pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+$separator = [IO.Path]::DirectorySeparatorChar
+if (-not $sourceRoot.Equals($sourcePath, $pathComparison) -or $sourceRoot.Equals($projectPath, $pathComparison) -or
+    $projectPath.StartsWith("$sourceRoot$separator", $pathComparison) -or
+    $sourceRoot.StartsWith("$projectPath$separator", $pathComparison)) {
+    throw 'Use the root of a separate trusted source checkout outside the installed project.'
 }
 $base = git -C $sourcePath rev-parse --verify "refs/tags/$From^{commit}"
 $next = git -C $sourcePath rev-parse --verify "refs/tags/$To^{commit}"
@@ -35,20 +42,29 @@ if ($current -cne $expected -or $current -cne ($current.Split('@')[0] + '@' + $F
     $target -cne ($current.Split('@')[0] + '@' + $To.Substring(1))) {
     throw 'Template identity or version mismatch. Review the original installation before upgrading.'
 }
-$patch = [IO.Path]::GetTempFileName()
+$scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "azd-upgrade-$([guid]::NewGuid())")
+$patch = Join-Path $scratch.FullName 'solution.patch'
 try {
     # Limit updates to project files. Never copy development workflows or environment state.
     $paths = @('.', ':(exclude,icase).azure', ':(exclude,icase).github', ':(exclude,icase).env',
         ':(exclude,icase)reports', ':(exclude,icase).azdignore')
     git -C $sourcePath diff --binary --no-renames --no-ext-diff --no-textconv "--output=$patch" $base $next -- @paths
-    git apply --stat -- $patch
-    git apply --check -- $patch
+    # An explicit Git directory prevents Git from discovering a parent repository.
+    # Use disposable metadata for an azd template that has no .git entry.
+    $gitDir = Join-Path $projectPath '.git'
+    if (-not (Test-Path -LiteralPath $gitDir)) {
+        $gitDir = Join-Path $scratch.FullName 'git'
+        git init --quiet --bare $gitDir
+    }
+    $projectGit = @("--git-dir=$gitDir", "--work-tree=$projectPath")
+    git @projectGit apply --stat -- $patch
+    git @projectGit apply --check -- $patch
     if ($Apply) {
-        git apply -- $patch
-        Write-Host 'Local source updated. Inspect git diff and review release guidance before deploying.'
+        git @projectGit apply -- $patch
+        Write-Host 'Local source updated. Review the changed files and release guidance before deploying.'
     } else {
         Write-Host 'Preview only. Review permissions and migration notes, then repeat with -Apply.'
     }
 } finally {
-    Remove-Item -LiteralPath $patch
+    Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
 }

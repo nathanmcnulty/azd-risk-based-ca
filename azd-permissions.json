@@ -12,15 +12,15 @@
       "permission": "AuditLog.Read.All",
       "principal": "deployment-operator",
       "phase": "deployment",
-      "feature": "baseline",
-      "defaultEnabled": true,
+      "feature": "historical-impact",
+      "defaultEnabled": false,
       "scope": "target tenant",
-      "rationale": "Requested by Get-AzdRiskCaGraphPermissionScope for the existing planning and policy workflow.",
+      "rationale": "Requested in preprovision when historical risk counts are explicitly enabled.",
       "evidenceState": "code",
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -30,15 +30,15 @@
       "permission": "Group.Read.All",
       "principal": "deployment-operator",
       "phase": "deployment",
-      "feature": "baseline",
-      "defaultEnabled": true,
+      "feature": "configured-groups",
+      "defaultEnabled": false,
       "scope": "target tenant",
-      "rationale": "Requested by Get-AzdRiskCaGraphPermissionScope for the existing planning and policy workflow.",
+      "rationale": "Requested to verify group IDs configured for the policy plan.",
       "evidenceState": "code",
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -48,15 +48,15 @@
       "permission": "IdentityRiskyUser.Read.All",
       "principal": "deployment-operator",
       "phase": "deployment",
-      "feature": "baseline",
-      "defaultEnabled": true,
+      "feature": "historical-impact",
+      "defaultEnabled": false,
       "scope": "target tenant",
-      "rationale": "Requested by Get-AzdRiskCaGraphPermissionScope for the existing planning and policy workflow.",
+      "rationale": "Requested in preprovision when historical risk counts are explicitly enabled.",
       "evidenceState": "code",
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -74,7 +74,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -92,7 +92,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -110,7 +110,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -128,7 +128,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -146,7 +146,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -164,7 +164,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Authentication.psm1",
-          "sha256": "1ac0200c78fff38310af382e9a949ac911d3d25a65e618350cfd664bc26ca89b"
+          "sha256": "c30e182e8ba0c61d164cd7e7b79afb0a679c1bf181778971fe59878e981dcd72"
         }
       ]
     },
@@ -182,7 +182,7 @@
       "evidence": [
         {
           "path": "scripts/AzdRiskCa.Notifications.psm1",
-          "sha256": "3aa938d83cfae5d53eeeabb8b1c29c89ad5e5d939269e3080f315851e518302b"
+          "sha256": "fd2fc9f7732b26b455512612615b1ee578e2930b611a3b5a54190a26f44b8905"
         }
       ]
     },
@@ -236,7 +236,7 @@
       "evidence": [
         {
           "path": "docs/identity-and-permissions.md",
-          "sha256": "46721145c1b5885a1553698e633bf6307c90ebbb67d05b39090368bccaad6cc6"
+          "sha256": "1abd44c374634c21b479bfa3bf6797556529d45f5d0f08f9f6cd9a4987c3da74"
         }
       ]
     },
@@ -254,7 +254,7 @@
       "evidence": [
         {
           "path": "docs/identity-and-permissions.md",
-          "sha256": "46721145c1b5885a1553698e633bf6307c90ebbb67d05b39090368bccaad6cc6"
+          "sha256": "1abd44c374634c21b479bfa3bf6797556529d45f5d0f08f9f6cd9a4987c3da74"
         }
       ]
     }

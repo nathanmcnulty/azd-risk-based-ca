@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot 'AzdRiskCa.Common.psm1')
 
 function Grant-AzdRiskCaIdentityRiskPermission {
     [CmdletBinding()] param([Parameter(Mandatory)][guid]$PrincipalId)
@@ -70,14 +71,14 @@ function Complete-AzdRiskCaTeamsConnectionAuthorization {
     $ready=@('Authenticated','Connected','Ready')
     $status=Get-AzdRiskCaTeamsConnectionStatus $ConnectionResourceId
     if ($status -in $ready) { return $true }
+    if (-not (Test-AzdRiskCaInteractiveSetup)) {
+        throw 'The Teams connection needs browser authorization. Complete setup interactively or configure an existing Teams Workflow webhook. The authorization URL is intentionally not printed.'
+    }
     $consent=Get-AzdRiskCaTeamsConsentLink $ConnectionResourceId $TenantId
     if (-not $consent.link) { throw "The Teams connection is '$status', but Azure did not return an authorization link." }
     Write-Host ''
     Write-Warning 'One browser authorization is required for Teams risk notifications.'
     Write-Warning 'Sign in as the durable Teams notification account that should appear as the card sender.'
-    if ($env:CI -or $env:AZD_NON_INTERACTIVE -eq 'true' -or [Console]::IsInputRedirected) {
-        throw "The Teams delivery workflow remains disabled. Rerun 'azd hooks run postprovision' from an interactive desktop session so the authorization URL can open directly in the default browser. The URL is intentionally not printed."
-    }
     Open-AzdRiskCaConsentUrl $consent.link
     while ($true) {
         $response=Read-Host 'Complete the browser authorization, then press Enter to continue (or type skip)'

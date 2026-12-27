@@ -28,7 +28,7 @@ Describe 'First-run administrator wizard' {
     It 'saves an interactive answer sequence transactionally' {
         Remove-Item Env:AZD_NON_INTERACTIVE -ErrorAction SilentlyContinue
         $script:answers = [System.Collections.Generic.Queue[string]]::new()
-        foreach ($answer in @('', '', '', 'no', 'none', 'yes')) { $script:answers.Enqueue($answer) }
+        foreach ($answer in @('', '', 'yes')) { $script:answers.Enqueue($answer) }
         Mock Read-Host { $script:answers.Dequeue() } -ModuleName AzdRiskCa.Wizard
         Mock Set-AzdRiskCaWizardEnvironmentValue {
             param($Name, $Value)
@@ -41,7 +41,7 @@ Describe 'First-run administrator wizard' {
         $env:AZD_CA_NOTIFICATION_MODE | Should -Be 'none'
         $env:AZD_CA_USE_TAP_AUTH_STRENGTH | Should -Be 'false'
         $env:AZD_CA_SETUP_COMPLETE | Should -Be 'true'
-        Should -Invoke Set-AzdRiskCaWizardEnvironmentValue -Times 14 -ModuleName AzdRiskCa.Wizard
+        Should -Invoke Set-AzdRiskCaWizardEnvironmentValue -Times 6 -ModuleName AzdRiskCa.Wizard
     }
 
     It 'skips prompts when an operator preconfigured a meaningful value' {
@@ -65,6 +65,6 @@ Describe 'First-run administrator wizard' {
     It 'runs before Graph module availability and tenant authentication checks' {
         $pre = Get-Content (Join-Path $PSScriptRoot '../scripts/Pre-Provision.ps1') -Raw
         $pre.IndexOf('Invoke-AzdRiskCaFirstRunWizard') | Should -BeLessThan $pre.IndexOf('Get-Module -ListAvailable Microsoft.Graph.Authentication')
-        $pre.IndexOf('Invoke-AzdRiskCaFirstRunWizard') | Should -BeLessThan $pre.IndexOf('az account show')
+        $pre.IndexOf('Invoke-AzdRiskCaFirstRunWizard') | Should -BeLessThan $pre.IndexOf('Get-AzdRiskCaAzureOperatorContext')
     }
 }
